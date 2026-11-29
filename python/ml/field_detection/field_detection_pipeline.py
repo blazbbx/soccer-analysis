@@ -139,16 +139,19 @@ class FieldDetectionPipeline:
         return self._extract_frame_at(video_url, seek_seconds, match_id)
 
     def _extract_frame_at(self, video_url: str, seek_seconds: float, match_id: str) -> str:
-        """Pull one frame at `seek_seconds` into a temp JPEG; the caller removes the file."""
+        """Pull one frame at `seek_seconds` into a temp PNG; the caller removes the file.
+
+        PNG because it is lossless: the JPEG encoders of different ffmpeg builds give slightly different pixels from the
+        same video frame, and the court model's corners react to that."""
         out_path = os.path.join(
             tempfile.gettempdir(),
-            f"field_detect_{match_id}_{uuid.uuid4().hex}.jpg",
+            f"field_detect_{match_id}_{uuid.uuid4().hex}.png",
         )
 
         try:
             (
                 ffmpeg.input(video_url, ss=seek_seconds)
-                .output(out_path, vframes=1, format="image2", vcodec="mjpeg")
+                .output(out_path, vframes=1, format="image2", vcodec="png")
                 .overwrite_output()
                 .run(capture_stdout=True, capture_stderr=True)
             )
