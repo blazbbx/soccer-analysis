@@ -1,0 +1,67 @@
+{
+ "deployed": "2026-11-16T12:56:29",
+ "weights": {
+  "file": "court_pose.pt",
+  "sha256": "9bb019baba2b365ce8b838474f3d0f7699e9b8959c03b021a80afe0e4ea419f2",
+  "size_bytes": 6570968
+ },
+ "mean_court_prior": {
+  "file": "court_mean_prior.json",
+  "sha256": "d9395bff09afe5ecf463a36d76af778f28ecbc2b8233c2c9319ae775c4af68b0"
+ },
+ "experiment": "court_final01_seed1",
+ "run_tag": "courtF1",
+ "run_started": "2026-11-16T12:25:45",
+ "run_finished": "2026-11-16T12:34:53",
+ "recipe": {
+  "epochs": 300,
+  "batch": 8,
+  "imgsz": 1280,
+  "seed": 1,
+  "cache": "ram",
+  "val": false,
+  "plots": false,
+  "freeze": 10,
+  "degrees": 5.0,
+  "perspective": 0.0005,
+  "hsv_v": 0.6,
+  "mosaic": 1.0,
+  "save": false
+ },
+ "base_weights_sha256": "c6fa93dd1ee4a2c18c900a45c1d864a1c6f7aba75d84f91648a30b7fb641d212",
+ "software": {
+  "python": "3.13.15",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "torch": "2.12.0+cu130",
+  "torchvision": "0.27.0+cu130",
+  "ultralytics": "8.4.51",
+  "gpu": "NVIDIA GeForce RTX 3050, 6144 MiB, 621.24"
+ },
+ "dataset": {
+  "version": "v3",
+  "directory": "court_pose_dataset_v3",
+  "manifest_csv_sha256": "ea1a450a2453d05fb69e7236cb41fc4757d3b906d7ee7301ed0ecffa2bdc4cef",
+  "folds_csv_sha256": "d4a89ba3ba08a8b515854466043fe34a16add2195e8b0c26234940c5eefb3552",
+  "final_train_list_sha256": "5a392f1aa930bdbfcaa91a5523cbea55c91f4778b2757cd6f387ddf79cb908bb",
+  "final_all_yaml_sha256": "9330a51ae44b6eeef58e032b514b3cb9cf95d2568442cff9a1c7883189afd669",
+  "dataset_info_json_sha256": "39795b2e4e290c51b289cc1d776d05d2cdb863494fc46fb0cea9df3ad2eef45c",
+  "canvas": {
+   "margin_frac": 0.5,
+   "pad_color": [
+    114,
+    114,
+    114
+   ]
+  }
+ },
+ "git_commit_at_training": "cbcbffdc4506ac0f9bf0d46b33f498ce908f9b03",
+ "inference": {
+  "canvas": "pad_to_canvas, margin 0.5, colour [114, 114, 114]",
+  "imgsz": 1280,
+  "decision": "the most confident detection (conf 0.001, as in the metric m1); a corner with keypoint confidence below 0.5 (fixed up front, not tuned), or no detection, falls back to the mean court prior"
+ },
+ "evaluation": {
+  "held_out_measurement_of_this_model": null,
+  "note": "None exists: the model trained on EVERY image of the dataset. Its error on a new venue is an ESTIMATE from the cross-validation of the same recipe : the held-out corner error m1 of court04_stage2 (seed 0, 1, 2) was 15.72 / 18.22 / 16.38% of the frame diagonal, not distinguishable from the mean-court prediction (16.99%). The fit on the TRAINING images is a sanity check only."
+ }
+}

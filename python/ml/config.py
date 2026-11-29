@@ -128,6 +128,21 @@ class Config:
     GOAL_POSE_KPT_CONF = float(os.getenv("GOAL_POSE_KPT_CONF", "0.5"))
     GOAL_POSE_DEVICE = os.getenv("GOAL_POSE_DEVICE", "cpu")
 
+    # Court-corner pose model (YOLOv8-Pose, 4 keypoints). ONE final model trained on every annotated image
+    # (court_final01_seed1); it has NO held-out measurement, its error on a new venue is an estimate from the
+    # cross-validation of the same recipe (ml_models/court_pose.manifest.json). If the weights are missing the field
+    # detection uses the mean court (COURT_MEAN_PRIOR_PATH) alone, with a loud warning; if that file is missing too,
+    # the old inset-rectangle mock (see field_detection/corner_predictor.py).
+    COURT_POSE_MODEL_PATH = os.getenv("COURT_POSE_MODEL_PATH", "ml_models/court_pose.pt")
+    COURT_MEAN_PRIOR_PATH = os.getenv("COURT_MEAN_PRIOR_PATH", "ml_models/court_mean_prior.json")
+    # The configuration the model was measured with (the metric m1): the training/evaluation resolution, the LOWEST detection confidence
+    # so that the most confident court is always taken, and the per-keypoint confidence below which a corner falls back to the mean
+    # court (fixed up front, not tuned: the midpoint of the visibility target 0 / 1, like GOAL_POSE_KPT_CONF).
+    COURT_POSE_IMGSZ = int(os.getenv("COURT_POSE_IMGSZ", "1280"))
+    COURT_POSE_CONF = float(os.getenv("COURT_POSE_CONF", "0.001"))
+    COURT_POSE_KPT_CONF = float(os.getenv("COURT_POSE_KPT_CONF", "0.5"))
+    COURT_POSE_DEVICE = os.getenv("COURT_POSE_DEVICE", "cpu")
+
     # Jersey-color suggestion in the field-detection worker. Frames are sampled evenly between the two
     # fractions of the video duration (same cheap ffmpeg seek trick as the goal detection);
     # 0 frames disables the suggestion (the corners are still returned).

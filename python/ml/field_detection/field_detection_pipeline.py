@@ -11,7 +11,7 @@ import numpy as np
 import supervision as sv
 
 from config import config
-from field_detection.corner_predictor import CornerPredictor
+from field_detection.corner_predictor import load_corner_predictor
 from field_detection.jersey_color_suggester import JerseyColorSuggester, SuggestedColors
 from object_detection.detector import ObjectDetector
 from util.court_zone import build_player_zone
@@ -37,7 +37,7 @@ class FieldDetectionPipeline:
     def __init__(self, minio_client: MinioClient, rmq_client: RabbitMQClient):
         self.minio = minio_client
         self.rmq = rmq_client
-        self.corner_predictor = CornerPredictor()
+        self.corner_predictor = load_corner_predictor()
         self.color_suggester = self._build_color_suggester()
 
     @staticmethod
