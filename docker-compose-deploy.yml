@@ -251,6 +251,31 @@ services:
         condition: service_completed_successfully
     networks: [app-net]
 
+  goal-detection-worker:
+    build:
+      context: ./python/ml
+    container_name: football-goal-detection-worker
+    command: uv run python goal_detection/goal_detection_pipeline.py
+    restart: always
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_USER=admin
+      - RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - MINIO_HOST=minio
+      - MINIO_PUBLIC_SCHEME=https
+      - MINIO_PUBLIC_HOST=${SERVER_HOST:?Set SERVER_HOST in .env}
+      - MINIO_PUBLIC_PORT=9015
+      - MINIO_ACCESS_KEY=${MINIO_WORKER_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_WORKER_SECRET_KEY}
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    networks: [app-net]
+
   object-detection-worker:
     build:
       context: ./python/ml
