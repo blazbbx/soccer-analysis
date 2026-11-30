@@ -11,11 +11,14 @@ import org.keycloak.representations.idm.ClientRepresentation;
 import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
 
+import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Response;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import lombok.extern.slf4j.Slf4j;
@@ -81,7 +84,17 @@ public class KeycloakUserAdminServiceImpl implements KeycloakUserAdminService {
             }
 
             createdUserId = extractCreatedUserId(response, email);
-            assignClientRole(createdUserId, role);
+            try {
+                addClientRole(createdUserId, role);
+            } catch (RuntimeException roleEx) {
+                cleanupCreatedUser(createdUserId);
+                if (roleEx instanceof ExternalServiceException) {
+                    throw roleEx;
+                }
+                throw new ExternalServiceException(
+                        "Keycloak client role assignment failed: " + roleEx.getMessage(),
+                        roleEx);
+            }
             return createdUserId;
         } catch (RuntimeException ex) {
             if (ex instanceof ExternalServiceException || ex instanceof ConflictException) {
@@ -99,8 +112,58 @@ public class KeycloakUserAdminServiceImpl implements KeycloakUserAdminService {
      */
     @Override
     public void deleteUser(String keycloakUserId) {
-        keycloak.realm(realm).users().delete(keycloakUserId);
+        // The admin client does not throw on an error status: it returns the response. Unchecked, a refused
+        // delete looked like a success, and the "deleted" user could log in again (and be recreated locally).
+        Response response;
+        try {
+            response = keycloak.realm(realm).users().delete(keycloakUserId);
+        } catch (RuntimeException ex) {
+            throw new ExternalServiceException("error.user.keycloak_delete_failed", new Object[0],
+                    "The user could not be deleted from Keycloak.", ex);
+        }
+        try {
+            int status = response.getStatus();
+            if (status == Response.Status.NOT_FOUND.getStatusCode()) {
+                // Already gone, e.g. a retry after a delete whose local commit failed.
+                log.info("Keycloak user {} was already deleted", keycloakUserId);
+                return;
+            }
+            if (status >= 300) {
+                throw new ExternalServiceException("error.user.keycloak_delete_failed", new Object[0],
+                        "The user could not be deleted from Keycloak (HTTP " + status + ").");
+            }
+        } finally {
+            response.close();
+        }
         log.debug("Deleted Keycloak user with ID: {}", keycloakUserId);
+    }
+
+    @Override
+    public boolean existsUser(String keycloakUserId) {
+        try {
+            UserRepresentation user = keycloak.realm(realm).users().get(keycloakUserId).toRepresentation();
+            return user != null;
+        } catch (NotFoundException ex) {
+            return false;
+        } catch (WebApplicationException ex) {
+            if (ex.getResponse() != null && ex.getResponse().getStatus() == Response.Status.NOT_FOUND.getStatusCode()) {
+                return false;
+            }
+            log.warn("Failed to check Keycloak user {}", keycloakUserId, ex);
+            return false;
+        } catch (RuntimeException ex) {
+            log.warn("Failed to check Keycloak user {}", keycloakUserId, ex);
+            return false;
+        }
+    }
+
+    @Override
+    public void requirePasswordChange(String keycloakUserId) {
+        var resource = keycloak.realm(realm).users().get(keycloakUserId);
+        UserRepresentation user = resource.toRepresentation();
+        user.setRequiredActions(List.of("UPDATE_PASSWORD"));
+        resource.update(user);
+        log.debug("Required a password change for Keycloak user with ID: {}", keycloakUserId);
     }
 
     /**
@@ -175,7 +238,91 @@ public class KeycloakUserAdminServiceImpl implements KeycloakUserAdminService {
      * @param role az alkalmazásunkban használt szerepkör entitás (UserRole)
      * @throws ExternalServiceException ha a hivatkozott kliens azonosító nem található a Keycloakban
      */
-    private void assignClientRole(String userId, UserRole role) {
+    @Override
+    public void addClientRole(String userId, UserRole role) {
+        assignClientRole(userId, role, true);
+    }
+
+    @Override
+    public void removeClientRole(String userId, UserRole role) {
+        assignClientRole(userId, role, false);
+    }
+
+    @Override
+    public boolean hasClientRole(String userId, UserRole role) {
+        if (userId == null || userId.isBlank() || role == null) {
+            return false;
+        }
+        try {
+            ClientRepresentation client = keycloak.realm(realm).clients().findByClientId(clientId).stream()
+                    .findFirst()
+                    .orElseThrow(() -> new ExternalServiceException(
+                            "error.keycloak.client_not_found",
+                            new Object[]{clientId},
+                            "Keycloak client not found: " + clientId));
+            String keycloakRoleName = toKeycloakRoleName(role);
+            return keycloak.realm(realm)
+                    .users()
+                    .get(userId)
+                    .roles()
+                    .clientLevel(client.getId())
+                    .listAll()
+                    .stream()
+                    .anyMatch(existing -> keycloakRoleName.equals(existing.getName()));
+        } catch (jakarta.ws.rs.NotFoundException ex) {
+            return false;
+        }
+    }
+
+    @Override
+    public List<String> listUserIdsWithClientRole(UserRole role) {
+        if (role == null) {
+            return List.of();
+        }
+        ClientRepresentation client = keycloak.realm(realm).clients().findByClientId(clientId).stream()
+                .findFirst()
+                .orElseThrow(() -> new ExternalServiceException(
+                        "error.keycloak.client_not_found",
+                        new Object[]{clientId},
+                        "Keycloak client not found: " + clientId));
+        var roleMembers = keycloak.realm(realm)
+                .clients()
+                .get(client.getId())
+                .roles()
+                .get(toKeycloakRoleName(role));
+        List<String> ids = new ArrayList<>();
+        int first = 0;
+        final int pageSize = 100;
+        while (true) {
+            List<UserRepresentation> page = roleMembers.getUserMembers(first, pageSize);
+            if (page == null || page.isEmpty()) {
+                break;
+            }
+            for (UserRepresentation member : page) {
+                if (member != null && member.getId() != null && !member.getId().isBlank()) {
+                    ids.add(member.getId());
+                }
+            }
+            if (page.size() < pageSize) {
+                break;
+            }
+            first += pageSize;
+        }
+        return ids;
+    }
+
+    @Override
+    public java.util.Optional<String> findUserIdByEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return keycloak.realm(realm).users().searchByEmail(email.trim(), true).stream()
+                .map(UserRepresentation::getId)
+                .filter(id -> id != null && !id.isBlank())
+                .findFirst();
+    }
+
+    private void assignClientRole(String userId, UserRole role, boolean grant) {
         ClientRepresentation client = keycloak.realm(realm).clients().findByClientId(clientId).stream()
                 .findFirst()
             .orElseThrow(() -> new ExternalServiceException(
@@ -184,20 +331,30 @@ public class KeycloakUserAdminServiceImpl implements KeycloakUserAdminService {
                 "Keycloak client not found: " + clientId));
 
         String keycloakRoleName = toKeycloakRoleName(role);
+        var clientRoles = keycloak.realm(realm)
+                .users()
+                .get(userId)
+                .roles()
+                .clientLevel(client.getId());
+        boolean assigned = clientRoles.listAll().stream()
+                .anyMatch(existing -> keycloakRoleName.equals(existing.getName()));
+        if (grant == assigned) {
+            return;
+        }
+
         RoleRepresentation roleRepresentation = keycloak.realm(realm)
                 .clients()
                 .get(client.getId())
                 .roles()
                 .get(keycloakRoleName)
                 .toRepresentation();
-
-        keycloak.realm(realm)
-                .users()
-                .get(userId)
-                .roles()
-                .clientLevel(client.getId())
-                .add(List.of(roleRepresentation));
-        log.debug("Assigned client role {} to user ID {} in realm {}", keycloakRoleName, userId, realm);
+        if (grant) {
+            clientRoles.add(List.of(roleRepresentation));
+            log.debug("Assigned client role {} to user ID {} in realm {}", keycloakRoleName, userId, realm);
+        } else {
+            clientRoles.remove(List.of(roleRepresentation));
+            log.debug("Removed client role {} from user ID {} in realm {}", keycloakRoleName, userId, realm);
+        }
     }
 
     /**
@@ -212,6 +369,8 @@ public class KeycloakUserAdminServiceImpl implements KeycloakUserAdminService {
             case COACH -> "coach";
             case PLAYER -> "player";
             case FAN -> "fan";
+            case PARENT -> "parent";
+            case CLUB_ADMIN -> "club_admin";
             case ADMIN -> "admin";
         };
     }

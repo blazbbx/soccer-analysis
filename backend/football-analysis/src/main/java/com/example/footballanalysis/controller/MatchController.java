@@ -8,12 +8,15 @@ import com.example.footballanalysis.model.requests.UpdateTrackingLabelDataReques
 import com.example.footballanalysis.model.requests.UploadMatchRequest;
 import com.example.footballanalysis.model.responses.ClipResponse;
 import com.example.footballanalysis.model.responses.MatchResponse;
+import com.example.footballanalysis.model.responses.PageResponse;
 import com.example.footballanalysis.service.ClipService;
 import com.example.footballanalysis.service.MatchIngestionOrchestrator;
+import com.example.footballanalysis.service.MatchMediaUrls;
 import com.example.footballanalysis.service.MatchService;
 import com.example.footballanalysis.service.UserAccessService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import com.example.footballanalysis.model.db.user.User;
+import com.example.footballanalysis.model.db.user.UserRole;
 
 @RestController
 @RequestMapping(value = "/api/matches",produces = MediaType.APPLICATION_JSON_VALUE)
@@ -34,22 +38,45 @@ public class MatchController {
     private final ClipService clipService;
     private final UserAccessService userAccessService;
     private final MatchIngestionOrchestrator ingestionOrchestrator;
+    private final MatchMediaUrls matchMediaUrls;
 
     @GetMapping
-    public ResponseEntity<List<MatchResponse>> getAllMatches(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<PageResponse<MatchResponse>> getAllMatches(
+            @RequestParam(name = "view", required = false) UserRole view,
+            @RequestParam(name = "teamId", required = false) List<UUID> teamIds,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            @AuthenticationPrincipal Jwt jwt) {
         User actor = userAccessService.resolveCurrentUser(jwt);
-        return ResponseEntity.ok(matchService.getAllMatches(actor));
+        return ResponseEntity.ok(matchService.getAllMatches(actor, view, teamIds, page, size));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<MatchResponse> getMatch(@PathVariable UUID id) {
-        return ResponseEntity.ok(matchService.getMatchDetails(id));
+    public ResponseEntity<MatchResponse> getMatch(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        User actor = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(matchService.getMatchDetails(id, actor));
+    }
+
+    /**
+     * HLS playlist of the match with presigned segment URLs. No login header: the {@code token} in the URL,
+     * which only the match response gives to someone who may see the match, is the access check, so any
+     * player can open it (hls.js and the native iOS player alike).
+     */
+    @GetMapping(value = "/{id}/hls/playlist.m3u8", produces = "application/vnd.apple.mpegurl")
+    public ResponseEntity<String> getHlsPlaylist(@PathVariable UUID id, @RequestParam("token") String token) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(matchMediaUrls.signedPlaylist(id, token));
     }
 
     @GetMapping("/{matchId}/clips")
-    public ResponseEntity<List<ClipResponse>> getClips(@PathVariable UUID matchId, @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<PageResponse<ClipResponse>> getClips(
+            @PathVariable UUID matchId,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            @AuthenticationPrincipal Jwt jwt) {
         User actor = userAccessService.resolveCurrentUser(jwt);
-        return ResponseEntity.ok(clipService.getClipsForMatch(matchId, actor));
+        return ResponseEntity.ok(clipService.getClipsForMatch(matchId, actor, page, size));
     }
 
     @PostMapping("/upload")
@@ -72,7 +99,7 @@ public class MatchController {
                         request.refereeColor()),
                 request.goals() == null ? List.of() : request.goals().stream().map(ConfirmedGate::toGoal).toList(),
                 actor);
-        return ResponseEntity.ok(matchService.getMatchDetails(id));
+        return ResponseEntity.ok(matchService.getMatchDetails(id, actor));
     }
 
     @PutMapping("/{id}")

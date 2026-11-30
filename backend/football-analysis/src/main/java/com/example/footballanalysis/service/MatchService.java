@@ -3,11 +3,10 @@ package com.example.footballanalysis.service;
 import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.exception.NotFoundException;
-import com.example.footballanalysis.exception.UnauthorizedException;
+
 import com.example.footballanalysis.model.Corner;
 import com.example.footballanalysis.model.Goal;
 import com.example.footballanalysis.model.JerseyColors;
-import com.example.footballanalysis.model.requests.ConfirmCornersRequest;
 import com.example.footballanalysis.model.requests.UpdateTrackingLabelDataRequest;
 import com.example.footballanalysis.model.db.Clip;
 import com.example.footballanalysis.model.db.Match;
@@ -15,23 +14,23 @@ import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.requests.UpdateMatchRequest;
 import com.example.footballanalysis.model.requests.UploadMatchRequest;
 import com.example.footballanalysis.model.responses.MatchResponse;
+import com.example.footballanalysis.model.responses.PageResponse;
+import com.example.footballanalysis.paging.PageQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.example.footballanalysis.repository.*;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
-import com.example.footballanalysis.model.db.user.Coach;
-import com.example.footballanalysis.model.db.user.Player;
-import com.example.footballanalysis.model.db.user.Fan;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -59,16 +58,20 @@ public class MatchService {
     private final S3PresignerService videoStorageService;
     private final MinioObjectCleanupService minioObjectCleanupService;
     private final AuditEventService auditEventService;
-    @Autowired(required = false)
-    private UserAccessService userAccessService;
+    private final UserAccessService userAccessService;
     private final ObjectMapper objectMapper;
     private final S3Client s3Client;
-    private final FanRepository fanRepository;
-    private final CoachRepository coachRepository;
-    private final PlayerRepository playerRepository;
+    private final PlayerProfileRepository playerProfileRepository;
+    private final PlayerParentRepository playerParentRepository;
+    private final MatchMediaUrls matchMediaUrls;
 
     @org.springframework.beans.factory.annotation.Value("${minio.buckets.tracking-data}")
     private String trackingDataBucket;
+
+    @org.springframework.beans.factory.annotation.Value("${app.upload.max-video-bytes:16106127360}")
+    private long maxVideoBytes = UploadSizes.DEFAULT_MAX_VIDEO_BYTES;
+
+    private static final Set<String> ALLOWED_VIDEO_EXTENSIONS = Set.of(".mp4", ".mov", ".mkv", ".webm", ".avi");
 
     @Transactional
     public Map<String, String> initiateMatchUpload(UploadMatchRequest request, User actor) {
@@ -78,6 +81,9 @@ public class MatchService {
         if (request.originalFilename() == null || request.originalFilename().isBlank()) {
             throw new BadRequestException("validation.match.originalFilename.required", new Object[0], "Original filename is required.");
         }
+
+        // Checked before the match row exists, so a refused upload leaves nothing behind.
+        long fileSize = UploadSizes.require(request.fileSize(), maxVideoBytes);
 
         String originalFilename = request.originalFilename().trim();
         // A színek ekkor még opcionálisak: a field detection javasolja, a felhasználó a sarkokkal
@@ -97,19 +103,19 @@ public class MatchService {
                     .orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{request.awayTeamId()}, "Team not found: " + request.awayTeamId()))
                 : null;
 
-        //ensureCanAccessTeams(resolveCurrentUser(jwt), homeTeam, awayTeam);
+        rejectSameTeam(
+                homeTeam != null ? homeTeam.getId() : null,
+                awayTeam != null ? awayTeam.getId() : null);
         List<UUID> teamIds = Stream.of(homeTeam, awayTeam)
                 .filter(Objects::nonNull)
                 .map(Team::getId)
                 .filter(Objects::nonNull)
                 .toList();
-        if (userAccessService != null) {
-            userAccessService.hasTeamAccess(actor, teamIds);
-        }
-
+        userAccessService.requireTeamAccessIfPresent(actor, teamIds);
 
         Match match = new Match();
         match.setId(UUID.randomUUID());
+        match.setUploadedBy(actor);
         match.setHomeTeam(homeTeam);
         match.setAwayTeam(awayTeam);
         match.setAwayTeamName(awayTeam != null ? awayTeam.getName() : awayTeamName);
@@ -121,9 +127,7 @@ public class MatchService {
         match.setRefereeColor(refereeColor);
 
 
-        String extension = "";
-        int i = originalFilename.lastIndexOf('.');
-        if (i > 0) extension = originalFilename.substring(i);
+        String extension = extractAllowedVideoExtension(originalFilename);
         String safeMinioName = match.getId() + extension;
 
         match.setOriginalFileName(originalFilename);
@@ -138,14 +142,13 @@ public class MatchService {
         log.debug("Match record saved to DB with ID: {} and MINIO filename: {}", match.getId(), safeMinioName);
 
         // 5. Generate the Presigned URL using our ultra-safe filename
-        String presignedUrl = videoStorageService.generateUploadUrl(safeMinioName);
+        String presignedUrl = videoStorageService.generateRawVideoUploadUrl(safeMinioName, fileSize);
         log.debug("Presigned URL generated successfully for match ID: {}", match.getId());
 
         // actor provided by controller
         auditEventService.record(
             "MATCH_CREATED",
             actor != null ? actor.getId() : null,
-            actor != null ? actor.getUserRole() : null,
             "MATCH",
             match.getId().toString(),
             "homeTeamId=" + (homeTeam != null ? homeTeam.getId() : null) + ", awayTeamId=" + (awayTeam != null ? awayTeam.getId() : null)
@@ -157,10 +160,27 @@ public class MatchService {
         );
     }
 
+    private void rejectSameTeam(UUID homeTeamId, UUID awayTeamId) {
+        if (homeTeamId != null && homeTeamId.equals(awayTeamId)) {
+            throw new BadRequestException(
+                    "error.validation.invalid_request",
+                    new Object[]{"teams"},
+                    "Home team and away team cannot be the same");
+        }
+    }
+
+    public record PreprocessResult(Match match, boolean dispatchFieldDetection) {}
+
     @Transactional
-    public Match markMatchAsPreprocessing(String savedMinioFileName) {
-        Match match = matchRepository.findBySavedMinioFileName(savedMinioFileName)
+    public PreprocessResult markMatchAsPreprocessing(String savedMinioFileName) {
+        Match match = matchRepository.findBySavedMinioFileNameForUpdate(savedMinioFileName)
             .orElseThrow(() -> new NotFoundException("error.match.not_found_by_saved_minio_filename", new Object[]{savedMinioFileName}, "CRITICAL: Match record not found for: " + savedMinioFileName));
+
+        String status = match.getOverallStatus();
+        if (isPastUploadWebhook(status)) {
+            log.info("Ignoring MinIO webhook for match {} in status {}", match.getId(), status);
+            return new PreprocessResult(match, false);
+        }
 
         match.setOverallStatus("PREPROCESSING");
         match.setFieldDetectionStatus("PENDING");
@@ -169,7 +189,16 @@ public class MatchService {
         match.setGoalsJson(null);
         matchRepository.save(match);
         log.info("Match {} status updated to PREPROCESSING (awaiting field detection)", match.getId());
-        return match;
+        return new PreprocessResult(match, true);
+    }
+
+    private static boolean isPastUploadWebhook(String status) {
+        return "PREPROCESSING".equals(status)
+                || "AWAITING_CORNERS".equals(status)
+                || "PROCESSING".equals(status)
+                || "READY".equals(status)
+                || "COMPLETED".equals(status)
+                || "ERROR".equals(status);
     }
 
     /**
@@ -206,11 +235,22 @@ public class MatchService {
         return true;
     }
 
+    /**
+     * Applies a field-detection result only while the match is still PREPROCESSING.
+     * A late or duplicate message must not rewind a match that already moved on.
+     *
+     * @return the updated match, or empty when this call changed nothing
+     */
     @Transactional
-    public Match applyFieldDetectionResult(UUID matchId, String defishedImageUrl, String cornersJson,
-                                           JerseyColors suggestedColors) {
-        Match match = matchRepository.findById(matchId)
+    public Optional<Match> applyFieldDetectionResult(UUID matchId, String defishedImageUrl, String cornersJson,
+                                                     JerseyColors suggestedColors) {
+        Match match = matchRepository.findByIdForUpdate(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
+
+        if (!"PREPROCESSING".equals(match.getOverallStatus())) {
+            log.info("Ignoring field detection result for match {} in status {}", matchId, match.getOverallStatus());
+            return Optional.empty();
+        }
 
         match.setDefishedImageUrl(defishedImageUrl);
         match.setFieldCornersJson(cornersJson);
@@ -219,40 +259,62 @@ public class MatchService {
         match.setOverallStatus("AWAITING_CORNERS");
         matchRepository.save(match);
         log.info("Match {} field detection completed; awaiting user confirmation of corners", matchId);
-        return match;
+        return Optional.of(match);
     }
 
+    /**
+     * Marks field detection failed only while the match is still PREPROCESSING.
+     *
+     * @return true when this call changed the match
+     */
     @Transactional
-    public Match markFieldDetectionFailed(UUID matchId, String errorMessage) {
-        Match match = matchRepository.findById(matchId)
+    public boolean markFieldDetectionFailed(UUID matchId, String errorMessage) {
+        Match match = matchRepository.findByIdForUpdate(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
+
+        if (!"PREPROCESSING".equals(match.getOverallStatus())) {
+            log.info("Ignoring field detection failure for match {} in status {}", matchId, match.getOverallStatus());
+            return false;
+        }
 
         match.setFieldDetectionStatus("FAILED");
         match.setOverallStatus("ERROR");
         matchRepository.save(match);
         log.warn("Match {} field detection failed: {}", matchId, errorMessage);
-        return match;
+        return true;
     }
 
     /**
+     * Result of {@link #confirmCornersAndStartProcessing}: {@code dispatchWorkers} is true only
+     * when this call newly transitioned the match out of AWAITING_CORNERS.
+     */
+    public record CornerConfirmResult(Match match, boolean dispatchWorkers) {}
+
+    /**
      * Persists the user-confirmed corners and jersey colors and transitions the match to
-     * PROCESSING. Returns the Match so the orchestrator can publish the ML/encode messages.
-     * The colors overwrite whatever the field-detection suggestion stored. {@code goals} is the
-     * list the user left on the preview (null or empty = no goals): it replaces the worker's
-     * detections, so what is stored from here on is always the confirmed state.
+     * PROCESSING. The colors overwrite whatever the field-detection suggestion stored.
+     * {@code goals} is the list the user left on the preview (null or empty = no goals): it
+     * replaces the worker's detections, so what is stored from here on is always the confirmed
+     * state. Repeating the call while the match is already PROCESSING/READY is a no-op so a
+     * retried HTTP request cannot 400 after a successful first confirmation.
      */
     @Transactional
-    public Match confirmCornersAndStartProcessing(UUID matchId, List<Corner> corners, JerseyColors colors,
-                                                  List<Goal> goals, User actor) {
-        Match match = matchRepository.findById(matchId)
+    public CornerConfirmResult confirmCornersAndStartProcessing(UUID matchId, List<Corner> corners,
+                                                                JerseyColors colors, List<Goal> goals, User actor) {
+        Match match = matchRepository.findByIdForUpdate(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
-        if (userAccessService != null && !userAccessService.canAccessMatch(actor, matchId)) {
-            throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "User cannot modify this match");
+        userAccessService.requireMatchManageAccess(actor, matchId);
+
+        String status = match.getOverallStatus();
+        if (isAlreadyPastCornerConfirmation(status)) {
+            log.info("Match {} corners already confirmed (status={}); treating confirm as idempotent",
+                    matchId, status);
+            return new CornerConfirmResult(match, false);
         }
 
-        if (!"AWAITING_CORNERS".equals(match.getOverallStatus())) {
-            throw new BadRequestException("validation.match.corners.invalid_state", new Object[]{match.getOverallStatus()},
+        if (!"AWAITING_CORNERS".equals(status)) {
+            throw new BadRequestException("validation.match.corners.invalid_state", new Object[]{status},
                     "Corners can only be confirmed while the match is in AWAITING_CORNERS state.");
         }
 
@@ -300,87 +362,93 @@ public class MatchService {
         matchRepository.save(match);
         log.info("Match {} corners and {} goal(s) confirmed by user {}; transitioning to PROCESSING", matchId,
                 confirmedGoals.size(), actor != null ? actor.getId() : null);
-        return match;
+        return new CornerConfirmResult(match, true);
+    }
+
+    private static boolean isAlreadyPastCornerConfirmation(String status) {
+        return "PROCESSING".equals(status) || "READY".equals(status) || "COMPLETED".equals(status);
+    }
+
+    @Transactional
+    public void revertToAwaitingCorners(UUID matchId) {
+        Match match = matchRepository.findById(matchId)
+            .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
+        if ("PROCESSING".equals(match.getOverallStatus())) {
+            match.setOverallStatus("AWAITING_CORNERS");
+            matchRepository.save(match);
+            log.warn("Match {} reverted to AWAITING_CORNERS after processing dispatch failure", matchId);
+        }
     }
 
     @Transactional(readOnly = true)
-    public MatchResponse getMatchDetails(UUID matchId) {
+    public MatchResponse getMatchDetails(UUID matchId, User actor) {
         log.debug("Fetching match details for ID: {}", matchId);
         Match match = matchRepository.findById(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
+        userAccessService.requireMatchAccess(actor, matchId);
         return toResponse(match);
     }
 
     @Transactional(readOnly = true)
-    public List<MatchResponse> getAllMatches(User actor) {
-        log.debug("Fetching all matches");
-        List<Match> matchesFromDb = resolveVisibleMatches(actor);
-        if (matchesFromDb == null || matchesFromDb.isEmpty()) {
-            log.info("Found 0 matches");
-            return List.of();
-        }
-
-        List<MatchResponse> matches = matchesFromDb.stream().map(this::toResponse).toList();
-        log.info("Found {} matches", matches.size());
-        return matches;
-    }
-
-    // Backward compatible no-arg overload used in tests
-    @Transactional(readOnly = true)
-    public List<MatchResponse> getAllMatches() {
-        return getAllMatches((User) null);
-    }
-
-    private List<Match> resolveVisibleMatches(User actor) {
-        if (actor == null || actor.getRole() == null) {
-            return List.of();
-        }
-
-        if (actor.getRole() == UserRole.ADMIN) {
-            return matchRepository.findAll();
-        }
-
-        Set<UUID> teamIds = resolveActorTeamIds(actor);
-        if (teamIds.isEmpty()) {
-            return List.of();
-        }
-
-        // Deduplicate matches when a match contains two teams the actor is part of.
-        Map<UUID, Match> uniqueMatches = teamIds.stream()
-                .flatMap(teamId -> matchRepository.findAllByHomeTeam_IdOrAwayTeam_Id(teamId, teamId).stream())
-                .collect(Collectors.toMap(
-                        Match::getId,
-                        match -> match,
-                        (first, second) -> first,
-                        LinkedHashMap::new
-                ));
-
-        return List.copyOf(uniqueMatches.values());
-    }
-
-    private Set<UUID> resolveActorTeamIds(User actor) {
+    public PageResponse<MatchResponse> getAllMatches(User actor, UserRole view, List<UUID> requestedTeamIds, Integer page, Integer size) {
+        int resolvedPage = PageQuery.page(page);
+        int resolvedSize = PageQuery.size(size);
         if (actor == null) {
-            return Set.of();
+            return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
         }
 
-        return switch (actor) {
-            case Coach coach ->
-                    new HashSet<>(coachRepository.findTeamIdsByCoachId(coach.getId()));
+        boolean filtered = requestedTeamIds != null && !requestedTeamIds.isEmpty();
+        boolean seeAll = (view == null || view == UserRole.ADMIN) && userAccessService.isAdmin(actor);
+        if (seeAll && filtered) {
+            Page<Match> result = matchRepository.findPageByTeamIds(Set.copyOf(requestedTeamIds), PageQuery.of(resolvedPage, resolvedSize));
+            return matchPage(result, resolvedPage, resolvedSize);
+        }
+        if (seeAll) {
+            Page<Match> result = matchRepository.findPage(PageQuery.of(resolvedPage, resolvedSize));
+            return matchPage(result, resolvedPage, resolvedSize);
+        }
 
-            case Player player ->
-                    new HashSet<>(playerRepository.findTeamIdsByPlayerId(player.getId()));
+        if (view == UserRole.PARENT && !filtered) {
+            return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
+        }
 
-            case Fan fan ->
-                    fan.getTeams().stream()
-                            .map(Team::getId)
-                            .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<UUID> accessible = view == null
+                ? userAccessService.getAccessibleTeamIds(actor)
+                : userAccessService.getAccessibleTeamIds(actor, view);
+        if (accessible == null) {
+            accessible = Set.of();
+        }
+        Set<UUID> teamIds = !filtered
+                ? accessible
+                : requestedTeamIds.stream().filter(accessible::contains).collect(Collectors.toCollection(LinkedHashSet::new));
+        // A list asked for some teams holds only their matches, not the own uploads without a team.
+        boolean includeOwnUploads = !filtered && view != UserRole.PARENT && actor.getId() != null;
+        PageableQuery query = new PageableQuery(teamIds, includeOwnUploads, actor.getId(), resolvedPage, resolvedSize);
+        Page<Match> result = query.load(matchRepository);
+        return matchPage(result, resolvedPage, resolvedSize);
+    }
 
-            default -> {
-                // Admin esetén üres halmazt adunk vissza, mert ő nem csapat-alapon látja a meccseket
-                log.debug("No team-based filtering needed for actor type: {}", actor.getClass().getSimpleName());
-                yield Set.of();
+    private PageResponse<MatchResponse> matchPage(Page<Match> result, int page, int size) {
+        List<Match> matches = result == null ? List.of() : result.getContent();
+        log.info("Found {} matches", result == null ? 0 : result.getTotalElements());
+        return PageQuery.envelope(matches.stream().map(this::toResponse).toList(), page, size,
+                result == null ? 0 : result.getTotalElements());
+    }
+
+    private record PageableQuery(Set<UUID> teamIds, boolean includeOwnUploads, UUID actorId, int page, int size) {
+        private Page<Match> load(MatchRepository matchRepository) {
+            var pageable = PageQuery.of(page, size);
+            if (teamIds.isEmpty() && includeOwnUploads) {
+                return matchRepository.findPageOfOwnTeamlessUploads(actorId, pageable);
             }
-        };
+            if (teamIds.isEmpty()) {
+                return Page.empty(pageable);
+            }
+            if (includeOwnUploads) {
+                return matchRepository.findPageByTeamIdsOrOwnUpload(teamIds, actorId, pageable);
+            }
+            return matchRepository.findPageByTeamIds(teamIds, pageable);
+        }
     }
 
     @Transactional
@@ -389,9 +457,15 @@ public class MatchService {
         Match match = matchRepository.findById(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
-        if (userAccessService != null && !userAccessService.canAccessMatch(actor, matchId)) {
-            throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "User cannot modify this match");
-        }
+        userAccessService.requireMatchManageAccess(actor, matchId);
+        userAccessService.requireTeamAccessIfPresent(actor, Stream.of(request.homeTeamId(), request.awayTeamId()).toList());
+        UUID nextHomeId = request.homeTeamId() != null
+                ? request.homeTeamId()
+                : (match.getHomeTeam() != null ? match.getHomeTeam().getId() : null);
+        UUID nextAwayId = request.awayTeamId() != null
+                ? request.awayTeamId()
+                : (match.getAwayTeam() != null ? match.getAwayTeam().getId() : null);
+        rejectSameTeam(nextHomeId, nextAwayId);
 
         if (request.homeTeamId() != null) {
             Team team = teamRepository.findById(request.homeTeamId())
@@ -419,9 +493,7 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
     Match match = matchRepository.findById(matchId)
         .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
-    if (userAccessService != null && !userAccessService.canAccessMatch(actor, matchId)) {
-        throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "User cannot modify this match");
-    }
+    userAccessService.requireMatchManageAccess(actor, matchId);
 
     JsonNode labelData = request != null ? request.labelData() : null;
     if (labelData == null || !labelData.isArray()) {
@@ -439,7 +511,6 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
     auditEventService.record(
             "TRACKING_LABEL_DATA_UPDATED",
             actor != null ? actor.getId() : null,
-            actor != null ? actor.getUserRole() : null,
             "MATCH",
             matchId.toString(),
             "trackingBucket=" + location.bucket() + ", trackingKey=" + location.key()
@@ -454,9 +525,7 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
-        if (userAccessService != null) {
-            userAccessService.canAccessMatch(actor, matchId);
-        }
+        userAccessService.requireMatchManageAccess(actor, matchId);
 
         // Előbb a kapcsolt clip rekordokat és a csapat-független meccsre mutató rekordokat töröljük,
         // majd a MinIO objektumokat takarítjuk el a megmaradt metaadatok alapján.
@@ -471,7 +540,6 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         auditEventService.record(
             "MATCH_DELETED",
             actor != null ? actor.getId() : null,
-            actor != null ? actor.getUserRole() : null,
             "MATCH",
             matchId.toString(),
             "clipIds=" + formatUuidList(clips.stream().map(Clip::getId).toList())
@@ -483,6 +551,25 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
     }
 
 
+
+    private String extractAllowedVideoExtension(String originalFilename) {
+        int dot = originalFilename.lastIndexOf('.');
+        if (dot <= 0 || dot == originalFilename.length() - 1) {
+            throw new BadRequestException(
+                    "validation.match.originalFilename.extension",
+                    new Object[0],
+                    "Video filename must have an allowed extension (.mp4, .mov, .mkv, .webm, .avi).");
+        }
+        String extension = originalFilename.substring(dot).toLowerCase(Locale.ROOT);
+        if (extension.indexOf('/') >= 0 || extension.indexOf('\\') >= 0
+                || !ALLOWED_VIDEO_EXTENSIONS.contains(extension)) {
+            throw new BadRequestException(
+                    "validation.match.originalFilename.extension",
+                    new Object[]{extension},
+                    "Video filename must have an allowed extension (.mp4, .mov, .mkv, .webm, .avi).");
+        }
+        return extension;
+    }
 
     private String formatUuidList(List<UUID> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -598,6 +685,20 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         }
     }
 
+    private String toPresignedTrackingUrl(String trackingDataUrl) {
+        ParsedObjectLocation location = parseObjectLocation(trackingDataUrl);
+        if (location == null) {
+            return null;
+        }
+        try {
+            return videoStorageService.generateDownloadUrl(
+                    location.bucket(), location.key(), java.time.Duration.ofMinutes(15), "application/json");
+        } catch (RuntimeException ex) {
+            log.warn("Could not presign tracking URL {}; returning stored URL", trackingDataUrl, ex);
+            return trackingDataUrl;
+        }
+    }
+
     private ParsedObjectLocation parseObjectLocation(String objectUrl) {
         if (objectUrl == null || objectUrl.isBlank()) {
             return null;
@@ -618,6 +719,12 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
 
             String bucket = normalizedPath.substring(0, separatorIndex);
             String key = normalizedPath.substring(separatorIndex + 1);
+            // The URL comes from a worker message. Only its key is used, and only inside the tracking
+            // bucket: a forged URL must not make us presign or overwrite an object in another bucket.
+            if (!bucket.equals(trackingDataBucket) || key.contains("..")) {
+                log.warn("Ignoring tracking URL outside the {} bucket: {}", trackingDataBucket, objectUrl);
+                return null;
+            }
             return new ParsedObjectLocation(bucket, key);
         } catch (IllegalArgumentException ex) {
             return null;
@@ -643,9 +750,10 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
                 match.getHomeScore(),
                 match.getAwayScore(),
                 match.getOriginalFileName(),
-                match.getHlsManifestUrl(),
-                match.getTrackingDataUrl(),
-                match.getDefishedImageUrl(),
+                // Both buckets are private: the browser gets a tokened playlist URL and a presigned image URL.
+                matchMediaUrls.playlistUrl(match.getId(), match.getHlsManifestUrl()),
+                toPresignedTrackingUrl(match.getTrackingDataUrl()),
+                matchMediaUrls.fieldImageUrl(match.getDefishedImageUrl()),
                 fieldCorners,
                 match.getFieldDetectionStatus(),
                 match.getGoalDetectionStatus(),

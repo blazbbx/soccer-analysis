@@ -5,19 +5,18 @@ import com.example.footballanalysis.dto.ClipRenderStartMessage;
 import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.exception.NotFoundException;
-import com.example.footballanalysis.exception.UnauthorizedException;
 import com.example.footballanalysis.model.clip.ClipSyncEvent;
 import com.example.footballanalysis.model.db.Clip;
 import com.example.footballanalysis.model.db.Match;
-import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.User;
-import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.ClipCreateRequest;
 import com.example.footballanalysis.model.requests.ClipCreateWithUploadRequest;
 import com.example.footballanalysis.model.requests.ClipCompositionUploadRequest;
 import com.example.footballanalysis.model.requests.ClipUpdateRequest;
 import com.example.footballanalysis.model.responses.ClipCompositionUploadResponse;
 import com.example.footballanalysis.model.responses.ClipResponse;
+import com.example.footballanalysis.model.responses.PageResponse;
+import com.example.footballanalysis.paging.PageQuery;
 import com.example.footballanalysis.repository.ClipRepository;
 import com.example.footballanalysis.repository.MatchRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +26,8 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 // JWT is resolved in controllers; services receive User objects
 
 import java.time.LocalDateTime;
@@ -36,7 +37,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.Stream;
+
 
 @Service
 @RequiredArgsConstructor
@@ -57,12 +58,21 @@ public class ClipService {
     @Value("${minio.buckets.raw-videos}")
     private String rawVideosBucket;
 
+    @Value("${app.upload.max-clip-overlay-bytes:2147483648}")
+    private long maxOverlayBytes = UploadSizes.DEFAULT_MAX_CLIP_OVERLAY_BYTES;
+
+    @Value("${app.upload.max-clip-audio-bytes:536870912}")
+    private long maxAudioBytes = UploadSizes.DEFAULT_MAX_CLIP_AUDIO_BYTES;
+
+    @Value("${app.upload.max-clip-timeline-bytes:5242880}")
+    private long maxTimelineBytes = UploadSizes.DEFAULT_MAX_CLIP_TIMELINE_BYTES;
+
     private static final DateTimeFormatter MATCH_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    private static final String RENDER_STATUS_PENDING_UPLOAD = "PENDING_UPLOAD";
+    static final String RENDER_STATUS_PENDING_UPLOAD = "PENDING_UPLOAD";
     private static final String RENDER_STATUS_QUEUED = "QUEUED";
     private static final String RENDER_STATUS_PROCESSING = "PROCESSING";
-    private static final String RENDER_STATUS_COMPLETED = "COMPLETED";
-    private static final String RENDER_STATUS_FAILED = "FAILED";
+    static final String RENDER_STATUS_COMPLETED = "COMPLETED";
+    static final String RENDER_STATUS_FAILED = "FAILED";
 
     @Transactional
     public ClipResponse createClip(UUID matchId, ClipCreateRequest request, User actor) {
@@ -70,8 +80,7 @@ public class ClipService {
 
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
-        // actor is provided by controller
-        userAccessService.canAccessMatch(actor, match.getId());
+        userAccessService.requireMatchManageAccess(actor, match.getId());
 
         validateCreateRequest(request);
 
@@ -89,13 +98,15 @@ public class ClipService {
 
         clipRepository.save(clip);
 
-        log.info("Clip {} created for match {} by user {} ({})", clipId, matchId, createdBy.getId(), createdBy.getUserRole());
+        log.info("Clip {} created for match {} by user {}", clipId, matchId, createdBy.getId());
 
         return toResponse(clip);
     }
 
     @Transactional
     public ClipCompositionUploadResponse createClipWithUploadLinks(UUID matchId, ClipCreateWithUploadRequest request, User actor) {
+        // Checked before the clip row exists, so a refused upload leaves nothing behind.
+        requireCompositionSizes(request.overlaySize(), request.audioSize(), request.timelineSize());
         ClipCreateRequest createRequest = new ClipCreateRequest(
             matchId,
             request.name(),
@@ -105,7 +116,10 @@ public class ClipService {
         ClipCompositionUploadRequest uploadRequest = new ClipCompositionUploadRequest(
                 request.overlayFilename(),
                 request.audioFilename(),
-                request.timelineFilename());
+                request.timelineFilename(),
+                request.overlaySize(),
+                request.audioSize(),
+                request.timelineSize());
         return initiateCompositionUpload(clip.id(), uploadRequest, actor);
     }
 
@@ -122,7 +136,8 @@ public class ClipService {
             throw new NotFoundException("error.match.not_found", new Object[]{clipId}, "Match not found for clip: " + clipId);
         }
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipManageAccess(actor, clip.getId());
+        requireCompositionSizes(request.overlaySize(), request.audioSize(), request.timelineSize());
 
         clip.setRenderStatus(RENDER_STATUS_PENDING_UPLOAD);
         clip.setRenderError(null);
@@ -135,10 +150,21 @@ public class ClipService {
 
         return new ClipCompositionUploadResponse(
                 clip.getId(),
-                videoStorageService.generateClipUploadUrl(overlayKey, "video/webm"),
-                videoStorageService.generateClipUploadUrl(audioKey, "audio/webm"),
-                videoStorageService.generateClipUploadUrl(timelineKey, "application/json")
+                videoStorageService.generateClipUploadUrl(overlayKey, "video/webm", request.overlaySize()),
+                // No audio size: the clip has no voice-over, so there is nothing to upload.
+                request.audioSize() == null
+                        ? null
+                        : videoStorageService.generateClipUploadUrl(audioKey, "audio/webm", request.audioSize()),
+                videoStorageService.generateClipUploadUrl(timelineKey, "application/json", request.timelineSize())
         );
+    }
+
+    private void requireCompositionSizes(Long overlaySize, Long audioSize, Long timelineSize) {
+        UploadSizes.require(overlaySize, maxOverlayBytes);
+        if (audioSize != null) {
+            UploadSizes.require(audioSize, maxAudioBytes);
+        }
+        UploadSizes.require(timelineSize, maxTimelineBytes);
     }
 
     @Transactional
@@ -148,34 +174,51 @@ public class ClipService {
         Clip clip = clipRepository.findById(clipId)
             .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipManageAccess(actor, clip.getId());
 
         validateCompositionAssets(clip);
 
         clip.setRenderStatus(RENDER_STATUS_QUEUED);
         clip.setRenderError(null);
         clip.setRenderedAt(null);
+        clip.setRenderRequestedAt(java.time.LocalDateTime.now());
         clipRepository.save(clip);
 
-        publishRenderStartMessage(clip);
+        publishRenderStartAfterCommit(clip);
 
         return toResponse(clip);
     }
 
-        @Transactional
-            public void markRenderProcessing(UUID clipId) {
-        Clip clip = clipRepository.findById(clipId)
-            .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
+    @Transactional
+    public void markRenderProcessing(UUID clipId) {
+        Clip clip = requireClip(clipId);
+        String status = clip.getRenderStatus();
+        if (status != null
+                && !RENDER_STATUS_PENDING_UPLOAD.equals(status)
+                && !RENDER_STATUS_QUEUED.equals(status)) {
+            log.info("Ignoring render PROCESSING for clip {} in status {}", clipId, status);
+            return;
+        }
 
         clip.setRenderStatus(RENDER_STATUS_PROCESSING);
         clip.setRenderError(null);
         clipRepository.save(clip);
-        }
+    }
 
-        @Transactional
-        public void markRenderCompleted(UUID clipId) {
-        Clip clip = clipRepository.findById(clipId)
-            .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
+    @Transactional
+    public void markRenderCompleted(UUID clipId) {
+        Clip clip = requireClip(clipId);
+        String status = clip.getRenderStatus();
+        if (RENDER_STATUS_COMPLETED.equals(status)) {
+            return;
+        }
+        if (status != null
+                && !RENDER_STATUS_QUEUED.equals(status)
+                && !RENDER_STATUS_PROCESSING.equals(status)
+                && !RENDER_STATUS_FAILED.equals(status)) {
+            log.info("Ignoring render COMPLETED for clip {} in status {}", clipId, status);
+            return;
+        }
 
         clip.setRenderStatus(RENDER_STATUS_COMPLETED);
         clip.setRenderError(null);
@@ -188,23 +231,31 @@ public class ClipService {
             auditEventService.record(
                 "CLIP_CREATED",
                 createdBy.getId(),
-                createdBy.getUserRole(),
                 "CLIP",
                 String.valueOf(clipId),
                 "matchId=" + matchIdStr + ", name=" + clip.getName()
             );
         }
-        }
+    }
 
-        @Transactional
-        public void markRenderFailed(UUID clipId, String errorMessage) {
-        Clip clip = clipRepository.findById(clipId)
-            .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
+    @Transactional
+    public void markRenderFailed(UUID clipId, String errorMessage) {
+        Clip clip = requireClip(clipId);
+        String status = clip.getRenderStatus();
+        if (RENDER_STATUS_COMPLETED.equals(status) || RENDER_STATUS_FAILED.equals(status)) {
+            log.info("Ignoring render FAILED for clip {} in status {}", clipId, status);
+            return;
+        }
 
         clip.setRenderStatus(RENDER_STATUS_FAILED);
         clip.setRenderError(errorMessage);
         clipRepository.save(clip);
-        }
+    }
+
+    private Clip requireClip(UUID clipId) {
+        return clipRepository.findById(clipId)
+            .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
+    }
 
     @Transactional
     public ClipResponse updateClip(UUID clipId, ClipUpdateRequest request, User actor) {
@@ -213,7 +264,7 @@ public class ClipService {
         Clip clip = clipRepository.findById(clipId)
                 .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipManageAccess(actor, clip.getId());
 
         boolean updated = false;
 
@@ -238,7 +289,7 @@ public class ClipService {
 
         if (updated) {
             UUID matchId = clip.getMatch() != null ? clip.getMatch().getId() : null;
-            log.info("Clip {} updated for match {} by user {} ({})", clipId, matchId, actor.getId(), actor.getUserRole());
+            log.info("Clip {} updated for match {} by user {}", clipId, matchId, actor.getId());
         }
 
         return toResponse(clip);
@@ -251,27 +302,32 @@ public class ClipService {
         Clip clip = clipRepository.findById(clipId)
                 .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipManageAccess(actor, clip.getId());
 
         minioObjectCleanupService.deleteClipArtifact(clip);
         clipRepository.delete(clip);
 
         UUID matchId = clip.getMatch() != null ? clip.getMatch().getId() : null;
-        log.info("Clip {} deleted for match {} by user {} ({})", clipId, matchId, actor.getId(), actor.getUserRole());
+        log.info("Clip {} deleted for match {} by user {}", clipId, matchId, actor.getId());
     }
 
     @Transactional(readOnly = true)
-    public List<ClipResponse> getClipsForMatch(UUID matchId, User actor) {
+    public PageResponse<ClipResponse> getClipsForMatch(UUID matchId, User actor, Integer page, Integer size) {
+        int resolvedPage = PageQuery.page(page);
+        int resolvedSize = PageQuery.size(size);
         Match match = matchRepository.findById(matchId)
                 .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
-        //ensureCanAccessMatch(actor, match);
-        userAccessService.canAccessMatch(actor, match.getId());
+        userAccessService.requireMatchAccess(actor, match.getId());
 
-        return clipRepository.findAllByMatch_IdOrderByCreatedAtDesc(matchId)
-                .stream()
-                .map(this::toResponse)
-                .toList();
+        long total = clipRepository.countByMatch_Id(matchId);
+        List<ClipResponse> items = total == 0
+                ? List.of()
+                : clipRepository.findPageByMatchId(matchId, PageQuery.of(resolvedPage, resolvedSize))
+                        .stream()
+                        .map(this::toResponse)
+                        .toList();
+        return PageQuery.envelope(items, resolvedPage, resolvedSize, total);
     }
 
     @Transactional(readOnly = true)
@@ -280,7 +336,7 @@ public class ClipService {
         Clip clip = clipRepository.findById(clipId)
                 .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipAccess(actor, clip.getId());
 
         return videoStorageService.generateDownloadUrl(clipsBucket, buildRenderedObjectKey(clip), Duration.ofMinutes(10));
     }
@@ -291,88 +347,9 @@ public class ClipService {
         Clip clip = clipRepository.findById(clipId)
                 .orElseThrow(() -> new NotFoundException("error.clip.not_found", new Object[]{clipId}, "Clip not found: " + clipId));
 
-        userAccessService.canAccessClip(actor, clip.getId());
+        userAccessService.requireClipAccess(actor, clip.getId());
 
         return toResponse(clip);
-    }
-
-    private void ensureCanAccessClip(User actor, Clip clip) {
-        if (actor == null || clip == null) {
-            throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "Authentication is required to access this resource.");
-        }
-
-        if (actor.getRole() == UserRole.ADMIN) {
-            return;
-        }
-
-        Match match = clip.getMatch();
-        if (match == null) {
-            throw new NotFoundException("error.match.not_found", new Object[0], "Match not found for this clip.");
-        }
-
-        Team homeTeam = match.getHomeTeam();
-        Team awayTeam = match.getAwayTeam();
-
-        UUID homeTeamId = homeTeam != null ? homeTeam.getId() : null;
-        UUID awayTeamId = awayTeam != null ? awayTeam.getId() : null;
-
-        if (homeTeamId == null && awayTeamId == null) {
-            throw new BadRequestException("validation.clip.access.denied", new Object[0], "This clip is not associated with an accessible team.");
-        }
-
-        if (actor instanceof com.example.footballanalysis.model.db.user.Admin) {
-            return;
-        }
-
-        //boolean canAccess = hasTeamAccess(actor, homeTeamId, awayTeamId);
-        List<UUID> teamIds = Stream.of(homeTeam, awayTeam)
-                .filter(Objects::nonNull)
-                .map(Team::getId)
-                .filter(Objects::nonNull)
-                .toList();
-        boolean canAccess = userAccessService.hasTeamAccess(actor, teamIds);
-
-        if (!canAccess) {
-            throw new UnauthorizedException("error.auth.forbidden", new Object[0], "Access denied.");
-        }
-    }
-
-    private void ensureCanAccessMatch(User actor, Match match) {
-        if (actor == null || match == null) {
-            throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "Authentication is required to access this resource.");
-        }
-
-        if (actor.getRole() == UserRole.ADMIN) {
-            return;
-        }
-
-        UUID homeTeamId = match.getHomeTeam() != null ? match.getHomeTeam().getId() : null;
-        UUID awayTeamId = match.getAwayTeam() != null ? match.getAwayTeam().getId() : null;
-
-        if (homeTeamId == null && awayTeamId == null) {
-            throw new BadRequestException("validation.match.access.denied", new Object[0], "This match is not associated with an accessible team.");
-        }
-        List<UUID> teamIds = Stream.of(match.getHomeTeam(), match.getAwayTeam())
-                .filter(Objects::nonNull)
-                .map(Team::getId)
-                .filter(Objects::nonNull)
-                .toList();
-        if (!userAccessService.hasTeamAccess(actor, teamIds)) {
-            throw new UnauthorizedException("error.auth.forbidden", new Object[0], "Access denied.");
-        }
-    }
-
-    private boolean hasTeamAccess(User actor, UUID homeTeamId, UUID awayTeamId) {
-        if (actor instanceof com.example.footballanalysis.model.db.user.Coach coach) {
-            return coach.getTeams().stream().map(Team::getId).anyMatch(teamId -> teamId.equals(homeTeamId) || teamId.equals(awayTeamId));
-        }
-        if (actor instanceof com.example.footballanalysis.model.db.user.Player player) {
-            return player.getTeams().stream().map(Team::getId).anyMatch(teamId -> teamId.equals(homeTeamId) || teamId.equals(awayTeamId));
-        }
-        if (actor instanceof com.example.footballanalysis.model.db.user.Fan fan) {
-            return fan.getTeams().stream().map(Team::getId).anyMatch(teamId -> teamId.equals(homeTeamId) || teamId.equals(awayTeamId));
-        }
-        return false;
     }
 
     private void validateCreateRequest(ClipCreateRequest request) {
@@ -414,6 +391,19 @@ public class ClipService {
         if (clip.getMatch() == null || clip.getMatch().getId() == null) {
             throw new BadRequestException("validation.clip.match.required", new Object[0], "Match is required before render start.");
         }
+    }
+
+    private void publishRenderStartAfterCommit(Clip clip) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishRenderStartMessage(clip);
+                }
+            });
+            return;
+        }
+        publishRenderStartMessage(clip);
     }
 
     private void publishRenderStartMessage(Clip clip) {
@@ -487,7 +477,8 @@ public class ClipService {
         return bucket + "/" + objectKey;
     }
 
-    private String buildMatchDisplayName(Match match) {
+    /** "Home vs Away (date)". Also used for the clip cards of the team chat. */
+    static String buildMatchDisplayName(Match match) {
         if (match == null) {
             return "Unknown match";
         }

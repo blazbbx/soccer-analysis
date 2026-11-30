@@ -1,21 +1,43 @@
 package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.exception.BadRequestException;
+import com.example.footballanalysis.exception.ConflictException;
+import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.exception.FieldConflictException;
+import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
+import com.example.footballanalysis.exception.UnauthorizedException;
+import com.example.footballanalysis.model.db.Club;
+import com.example.footballanalysis.model.db.ClubAdminMembership;
+import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.db.user.*;
 import com.example.footballanalysis.model.requests.CreateUserRequest;
 import com.example.footballanalysis.model.requests.UpdateUserRequest;
+import com.example.footballanalysis.model.responses.UserPageResponse;
 import com.example.footballanalysis.model.responses.UserResponse;
+import com.example.footballanalysis.paging.PageQuery;
+import com.example.footballanalysis.repository.ClipRepository;
+import com.example.footballanalysis.repository.ClubAdminMembershipRepository;
+import com.example.footballanalysis.repository.PlayerProfileRepository;
+import com.example.footballanalysis.repository.MatchRepository;
+import com.example.footballanalysis.repository.MatchSquadMemberRepository;
+import com.example.footballanalysis.repository.TeamMessageRepository;
+import com.example.footballanalysis.repository.TeamMembershipQuery;
+import com.example.footballanalysis.repository.TeamRepository;
 import com.example.footballanalysis.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.oauth2.jwt.Jwt;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -24,8 +46,19 @@ import java.util.UUID;
 public class UserService {
 
     private final UserRepository userRepository;
+    private final TeamMessageRepository teamMessageRepository;
+    private final MatchRepository matchRepository;
+    private final ClipRepository clipRepository;
+    private final MatchSquadMemberRepository matchSquadMemberRepository;
     private final KeycloakUserAdminService keycloakUserAdminService;
     private final AuditEventService auditEventService;
+    private final PlayerProfileRepository playerProfileRepository;
+    private final PlayerParentService playerParentService;
+    private final ClubAdminMembershipRepository clubAdminMembershipRepository;
+    private final UserAccessService userAccessService;
+    private final TeamMembershipQuery teamMembershipQuery;
+    private final TeamRepository teamRepository;
+    private final PlatformAdminDirectory platformAdminDirectory;
 
     /**
      * Visszaadja az összes regisztrált felhasználót a rendszerből.
@@ -33,17 +66,33 @@ public class UserService {
      * @return a felhasználók listája DTO formátumban
      */
     @Transactional(readOnly = true)
-    public List<UserResponse> getAllUsers() {
-        log.debug("Fetching all users from database...");
-        List<User> usersFromDb = userRepository.findAll();
-        if (usersFromDb == null || usersFromDb.isEmpty()) {
-            log.debug("Found 0 users");
-            return List.of();
-        }
+    public UserPageResponse getAllUsers(Integer page, Integer size) {
+        return getAllUsers(page, size, null);
+    }
 
-        List<UserResponse> users = usersFromDb.stream().map(this::toResponse).toList();
-        log.debug("Found {} users", users.size());
-        return users;
+    @Transactional(readOnly = true)
+    public UserPageResponse getAllUsers(Integer page, Integer size, String query) {
+        int resolvedPage = PageQuery.page(page);
+        int resolvedSize = PageQuery.size(size);
+        // A több szóköz egyre szűkül, hogy a „Kovács  Péter” is illeszkedjen a teljes névre.
+        String needle = query == null ? "" : query.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        Page<User> result = needle.isEmpty()
+                ? userRepository.findPage(PageQuery.of(resolvedPage, resolvedSize))
+                : userRepository.findPageMatching(
+                        "%" + escapeLike(needle) + "%",
+                        PageQuery.of(resolvedPage, resolvedSize));
+        List<User> users = result == null ? List.of() : result.getContent();
+        long total = result == null ? 0 : result.getTotalElements();
+        // Keycloak holds who is a platform admin; the users table keeps no role.
+        // The count only steers the UI hint; deleting the last admin is refused by isLastVisiblePlatformAdmin.
+        Set<UUID> platformAdmins = platformAdminDirectory.adminIdsForDisplay();
+        return new UserPageResponse(
+                users.stream().map(user -> toListItem(user, platformAdmins)).toList(),
+                resolvedPage,
+                resolvedSize,
+                total,
+                PageQuery.totalPages(total, resolvedSize),
+                platformAdmins.size());
     }
 
     /**
@@ -90,23 +139,26 @@ public class UserService {
                     "Email already in use: " + req.email());
         }
 
+        // The role only goes to Keycloak; check it before the Keycloak account is made.
+        UserRole role = switch (req.role().toUpperCase()) {
+            case "ADMIN"  -> UserRole.ADMIN;
+            case "PLAYER" -> UserRole.PLAYER;
+            case "COACH"  -> UserRole.COACH;
+            case "FAN"    -> UserRole.FAN;
+            default -> throw new BadRequestException("error.user.role.invalid", new Object[0], "Unknown role: " + req.role());
+        };
+
         log.debug("Calling Keycloak to create user...");
         String keycloakUserId = keycloakUserAdminService.createUser(
                 req.email().trim(),
                 req.firstName().trim(),
                 req.lastName().trim(),
                 req.password(),
-                UserRole.valueOf(req.role().toUpperCase())
+                role
         );
         log.debug("User created in Keycloak with ID: {}", keycloakUserId);
 
-        User user = switch (req.role().toUpperCase()) {
-            case "ADMIN"  -> { var u = new Admin();  u.setRole(UserRole.ADMIN);  yield u; }
-            case "PLAYER" -> { var u = new Player(); u.setRole(UserRole.PLAYER); yield u; }
-            case "COACH"  -> { var u = new Coach();  u.setRole(UserRole.COACH);  yield u; }
-            case "FAN"    -> { var u = new Fan();    u.setRole(UserRole.FAN);    yield u; }
-            default -> throw new BadRequestException("Unknown role: " + req.role());
-        };
+        User user = new User();
 
         user.setId(UUID.fromString(keycloakUserId));
         user.setEmail(req.email());
@@ -118,10 +170,9 @@ public class UserService {
             auditEventService.record(
                     "USER_CREATED",
                     actorUserId,
-                    savedUser.getRole() != null ? savedUser.getRole().name() : null,
                     "USER",
                     savedUser.getId().toString(),
-                    "role=" + savedUser.getRole()
+                    "role=" + role
             );
             log.info("User successfully saved to the database with ID: {}", savedUser.getId());
             return toResponse(savedUser);
@@ -133,11 +184,6 @@ public class UserService {
             }
             throw ex;
         }
-    }
-
-    @Transactional
-    public UserResponse updateUser(UUID id, UpdateUserRequest req) {
-        return updateUserInternal(id, req, null);
     }
 
     @Transactional
@@ -155,12 +201,41 @@ public class UserService {
         log.debug("Updating user with ID: {}", id);
         User user = userRepository.findById(id)
             .orElseThrow(() -> new NotFoundException("error.user.not_found", new Object[]{id}, "User not found"));
-        
+        requireCanEdit(actorUserId, user);
+
         String oldFirstName = user.getFirstName();
         String oldLastName = user.getLastName();
 
         if (req.firstName() != null) user.setFirstName(req.firstName().trim());
         if (req.lastName() != null) user.setLastName(req.lastName().trim());
+        boolean nameChanged = req.firstName() != null || req.lastName() != null;
+        if (nameChanged || req.dateOfBirth() != null) {
+            playerProfileRepository.findByLinkedUser_Id(user.getId()).ifPresent(profile -> {
+                if (req.dateOfBirth() != null) {
+                    // A day of slack, so a birthday given in another time zone is not refused.
+                    if (req.dateOfBirth().isAfter(java.time.LocalDate.now().plusDays(1))) {
+                        throw new BadRequestException("error.user.date_of_birth.future", new Object[0],
+                                "Date of birth cannot be in the future.");
+                    }
+                    // Age decides parental supervision and the sport medical rules, so a player cannot change
+                    // their own date of birth once it is set. A club admin or the platform admin can.
+                    boolean ownAccount = id.equals(actorUserId);
+                    if (ownAccount && profile.getDateOfBirth() != null
+                            && !profile.getDateOfBirth().equals(req.dateOfBirth())) {
+                        throw new ForbiddenException("error.user.date_of_birth.locked", new Object[0],
+                                "Your date of birth is already set. Ask your club admin to change it.");
+                    }
+                    User actor = actorUserId == null ? null : userRepository.findById(actorUserId).orElse(null);
+                    if (actor != null) {
+                        playerParentService.rejectClubAdminIfProfileOutsideClubs(profile, actor);
+                    }
+                    profile.setDateOfBirth(req.dateOfBirth());
+                }
+                // The roster, homework and medical lists read the profile's name, so it follows the account's.
+                profile.copyNameFrom(user);
+                playerProfileRepository.save(profile);
+            });
+        }
         
         log.debug("Syncing user update to Keycloak for ID: {}", id);
         keycloakUserAdminService.updateUser(
@@ -178,7 +253,6 @@ public class UserService {
         auditEventService.record(
                 "USER_UPDATED",
                 actorUserId,
-                null,
                 "USER",
                 savedUser.getId().toString(),
                 details
@@ -208,31 +282,193 @@ public class UserService {
      */
     @Transactional
     public void deleteUser(UUID id, Jwt jwt) {
-        UUID actorUserId = resolveCurrentUserId(jwt);
+        deleteUser(id, resolveCurrentUserId(jwt));
+    }
+
+    @Transactional
+    public void deleteUser(UUID id, User actor) {
+        if (actor == null || actor.getId() == null) {
+            throw new UnauthorizedException("error.auth.unauthorized", new Object[0], "Authentication is required.");
+        }
+        deleteUser(id, actor.getId());
+    }
+
+    private void deleteUser(UUID id, UUID actorUserId) {
         log.debug("Attempting to delete user with ID: {} by actor: {}", id, actorUserId);
         
-        if (!userRepository.existsById(id)) {
-            throw new NotFoundException("error.user.not_found", new Object[]{id}, "User not found: " + id);
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("error.user.not_found", new Object[]{id}, "User not found: " + id));
+
+        if (id.equals(actorUserId)) {
+            throw new BadRequestException(
+                    "error.user.self_delete",
+                    new Object[0],
+                    "You cannot delete your own account"
+            );
         }
-        
+
+        if (isLastVisiblePlatformAdmin(user)) {
+            throw new BadRequestException(
+                    "error.user.last_admin",
+                    new Object[0],
+                    "Cannot delete the last remaining admin"
+            );
+        }
+
+        requireNotLastClubAdmin(id);
+
+        // Break FKs that would otherwise block deleting the user row.
+        int deletedMessages = teamMessageRepository.deleteBySenderId(id);
+        int clearedUploads = matchRepository.clearUploadedByUserId(id);
+        int clearedClips = clipRepository.clearCreatedByUserId(id);
+        matchSquadMemberRepository.deleteAllByPlayer_Id(id);
+        playerParentService.detachUser(id);
+        // Extra hats live in the other subclass join table. Hibernate only clears the
+        // collection mapped on the loaded subclass, so delete both by user id.
+        teamMembershipQuery.deleteCoachTeamsForUser(id);
+        teamMembershipQuery.deleteFanTeamsForUser(id);
+        List<ClubAdminMembership> clubAdminMemberships = clubAdminMembershipRepository.findByUser_Id(id);
+        if (clubAdminMemberships != null && !clubAdminMemberships.isEmpty()) {
+            clubAdminMembershipRepository.deleteAll(clubAdminMemberships);
+            clubAdminMembershipRepository.flush();
+        }
+        log.debug(
+                "Cleared user {} references: teamMessages={}, matchesUploadedBy={}, clipsCreatedBy={}",
+                id, deletedMessages, clearedUploads, clearedClips
+        );
+
         userRepository.deleteById(id);
+        // Flush before the Keycloak call so a DB constraint failure does not leave
+        // the identity provider user already deleted.
+        userRepository.flush();
         log.debug("User {} deleted from local database. Calling Keycloak to delete user...", id);
-        try {
-            keycloakUserAdminService.deleteUser(id.toString());
-        } catch (Exception ex) {
-            log.warn("Failed to delete user in Keycloak with ID: {}", id, ex);
-            // Optionally re-throw or ignore depending on business rules
-        }
+        // If Keycloak refuses or cannot be reached, this throws and the local delete rolls back: the account
+        // stays whole and the admin can retry. Going on would leave a login that recreates the "deleted" user
+        // with its old roles on the next request. If instead the commit fails after Keycloak deleted the user,
+        // the account just cannot log in, and a retried delete finds it gone in Keycloak (treated as done).
+        keycloakUserAdminService.deleteUser(id.toString());
 
         auditEventService.record(
             "USER_DELETED",
             actorUserId,
-            null,
             "USER",
             id.toString(),
-            "deleted_from_local_db_and_keycloak=true"
+            "deleted_from_local_db=true, deleted_from_keycloak=true"
         );
         log.info("User {} successfully deleted from database and Keycloak.", id);
+    }
+
+    /**
+     * Keycloak's admin client role is the only source of who is a platform admin.
+     * If Keycloak cannot be asked, the delete is refused: deleting the last admin cannot be undone,
+     * and the Keycloak account could not be removed during the outage anyway.
+     */
+    private boolean isLastVisiblePlatformAdmin(User user) {
+        if (user.getId() == null) {
+            return false;
+        }
+        try {
+            if (!keycloakUserAdminService.hasClientRole(user.getId().toString(), UserRole.ADMIN)) {
+                return false;
+            }
+            Set<String> adminIds = new LinkedHashSet<>();
+            List<String> keycloakAdmins = keycloakUserAdminService.listUserIdsWithClientRole(UserRole.ADMIN);
+            if (keycloakAdmins != null) {
+                for (String id : keycloakAdmins) {
+                    if (id != null && !id.isBlank()) {
+                        adminIds.add(id);
+                    }
+                }
+            }
+            adminIds.add(user.getId().toString());
+            return adminIds.size() <= 1;
+        } catch (jakarta.ws.rs.NotFoundException gone) {
+            // No Keycloak account any more: not an admin, the local row can go.
+            return false;
+        } catch (RuntimeException ex) {
+            log.warn("Could not check the platform admins in Keycloak; refusing the delete", ex);
+            throw new ExternalServiceException(
+                    "error.keycloak.admin_check_failed",
+                    new Object[0],
+                    "The platform admins could not be checked in Keycloak. Try the delete again later.",
+                    ex);
+        }
+    }
+
+    /**
+     * A user may edit their own name. A platform admin may edit anyone.
+     * A club admin may edit a non-admin account that belongs to one of their clubs.
+     * Whether the target is a platform admin comes from Keycloak, as for delete. The login role is never changed here.
+     */
+    private void requireCanEdit(UUID actorUserId, User target) {
+        if (actorUserId.equals(target.getId())) {
+            return;
+        }
+        User actor = userRepository.findById(actorUserId)
+                .orElseThrow(() -> new NotFoundException(
+                        "error.user.not_found",
+                        new Object[]{actorUserId},
+                        "User not found"));
+        if (userAccessService.isAdmin(actor)) {
+            return;
+        }
+        if (userAccessService.hasHat(actor, UserRole.CLUB_ADMIN)
+                && sharesAdministeredClub(actor, target.getId())
+                && !isPlatformAdmin(target)) {
+            return;
+        }
+        throw new ForbiddenException("error.auth.forbidden", new Object[0], "Access denied.");
+    }
+
+    /**
+     * Platform admin in Keycloak. A missing Keycloak user is not an admin. If Keycloak cannot be asked,
+     * the account counts as an admin, so a club admin cannot rename a platform admin during an outage.
+     */
+    private boolean isPlatformAdmin(User user) {
+        if (user.getId() == null) {
+            return false;
+        }
+        try {
+            return keycloakUserAdminService.hasClientRole(user.getId().toString(), UserRole.ADMIN);
+        } catch (jakarta.ws.rs.NotFoundException gone) {
+            return false;
+        } catch (RuntimeException ex) {
+            log.warn("Could not check the Keycloak admin role; treating the account as a platform admin", ex);
+            return true;
+        }
+    }
+
+    /**
+     * Same last-admin lock as club-admin remove: CASCADE would otherwise empty the club.
+     */
+    private void requireNotLastClubAdmin(UUID userId) {
+        for (ClubAdminMembership membership : clubAdminMembershipRepository.findByUser_Id(userId)) {
+            Club club = membership.getClub();
+            if (club == null || club.getId() == null) {
+                continue;
+            }
+            List<ClubAdminMembership> locked = clubAdminMembershipRepository.findByClub_IdForUpdate(club.getId());
+            if (locked.size() <= 1) {
+                throw new ConflictException(
+                        "error.club_admin.last",
+                        new Object[0],
+                        "The last club admin cannot be removed.");
+            }
+        }
+    }
+
+    private boolean sharesAdministeredClub(User actor, UUID targetId) {
+        for (ClubAdminMembership membership : clubAdminMembershipRepository.findByUser_Id(actor.getId())) {
+            Club club = membership.getClub();
+            if (club == null || club.getId() == null) {
+                continue;
+            }
+            boolean inClub = !userRepository.findUserIdInClub(club.getId(), targetId).isEmpty();
+            if (inClub) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -244,31 +480,45 @@ public class UserService {
      * @return a REST interfészen visszaadható DTO objektum
      */
     // ── Entitás → DTO konverzió ───────────────────────────────────────────────
+    private static String escapeLike(String value) {
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    private UserResponse toListItem(User user, Set<UUID> platformAdmins) {
+        return new UserResponse(
+                user.getId(),
+                user.getEmail(),
+                user.getFirstName(),
+                user.getLastName(),
+                user.getCreatedAt(),
+                null,
+                platformAdmins.contains(user.getId()),
+                null);
+    }
+
     private UserResponse toResponse(User user) {
-        List<UserResponse.TeamInfo> teams = null;
-        if (user instanceof Player p) {
-            teams = p.getTeams().stream()
-                    .map(t -> new UserResponse.TeamInfo(t.getId(), t.getName()))
-                    .toList();
-        } else if (user instanceof Coach c) {
-            teams = c.getTeams().stream()
-                    .map(t -> new UserResponse.TeamInfo(t.getId(), t.getName()))
-                    .toList();
-        } else if (user instanceof Fan f) {
-            teams = f.getTeams().stream()
-                    .map(t -> new UserResponse.TeamInfo(t.getId(), t.getName()))
-                    .toList();
-        }
-        // Admin esetén teams = null → nem kerül bele a JSON-ba (ha @JsonInclude(NON_NULL) van)
+        List<UserResponse.TeamInfo> teams = teamInfosForUser(user.getId());
 
         return new UserResponse(
                 user.getId(),
                 user.getEmail(),
                 user.getFirstName(),
                 user.getLastName(),
-                user.getRole(),
                 user.getCreatedAt(),
                 teams
         );
+    }
+
+    private List<UserResponse.TeamInfo> teamInfosForUser(UUID userId) {
+        java.util.LinkedHashSet<UUID> ids = new java.util.LinkedHashSet<>();
+        ids.addAll(teamMembershipQuery.findCoachTeamIds(userId));
+        ids.addAll(teamMembershipQuery.findFanTeamIds(userId));
+        ids.addAll(playerProfileRepository.findTeamIdsByLinkedUserId(userId));
+        if (ids.isEmpty()) {
+            return null;
+        }
+        return teamRepository.findAllById(ids).stream()
+                .map(team -> new UserResponse.TeamInfo(team.getId(), team.getName()))
+                .toList();
     }
 }

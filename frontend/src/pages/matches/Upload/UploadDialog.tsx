@@ -11,7 +11,6 @@ import {
   CircularProgress,
   LinearProgress,
   TextField,
-  MenuItem,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { useTranslation } from "react-i18next";
@@ -22,6 +21,7 @@ import { GateList } from "./GateList";
 import { JerseyColorEditor } from "./JerseyColorEditor";
 import { allGatesComplete, gatesFromPayload, toConfirmedGates, type ConfirmedGatePayload, type GateDraft } from "./gateDraft";
 import { type TeamResponse } from "../../../api/generated/model/teamResponse";
+import { TeamAutocomplete } from "../../../components/TeamAutocomplete";
 import {
   DEFAULT_JERSEY_COLORS,
   type Corner,
@@ -181,19 +181,12 @@ export const UploadDialog = ({
         dividers
         sx={{ display: "flex", flexDirection: "column", gap: 2 }}
       >
-        <TextField
-          select
+        <TeamAutocomplete
+          teams={teams}
+          valueId={homeTeamId || null}
+          onChange={(teamId) => setHomeTeamId(teamId ?? "")}
           label={t("upload.home-team")}
-          value={homeTeamId}
-          onChange={(e) => setHomeTeamId(e.target.value)}
-          fullWidth
-        >
-          {teams.map((team) => (
-            <MenuItem key={team.id} value={team.id}>
-              {team.name}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
 
         <TextField
           label={t("upload.away-team")}

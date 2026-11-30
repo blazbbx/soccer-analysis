@@ -7,7 +7,8 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../context/AuthContext";
+import { useView } from "../../context/ViewContext";
+import { useChildScope } from "../../hooks/useChildScope";
 import { ROLES } from "../../types/roles";
 
 
@@ -18,26 +19,27 @@ import {
 import { MatchCard } from "./MatchCard";
 
 import {
-  useGetAllMatches,
   useDeleteMatch,
   getGetAllMatchesQueryKey,
 } from "../../api/generated/match-controller/match-controller";
-import {  useGetMyTeams } from "../../api/generated/teams/teams";
+import { useRoleTeams } from "../../api/roleTeams";
 import { type MatchResponse } from "../../api/generated/model/matchResponse";
-import { type TeamResponse } from "../../api/generated/model";
 import { FilledActionButton } from "../../components/ui/Button";
+import { ListPager } from "../../components/ListPager";
 import { LoadingPage } from "../../components/LoadingPage";
 import { useMatchUploadFlow, type Corner, type JerseyColors } from "./hooks/useMatchUploadFlow";
 import type { ConfirmedGatePayload } from "./Upload/gateDraft";
 import { useQueryClient } from "@tanstack/react-query";
+import { LIST_PAGE_SIZE } from "../../api/paging";
+import { useListPage, usePagedMatches, useRetreatEmptyPage } from "../../api/pagedLists";
 import { ConfirmDeleteDialog } from "../admin/dialogs/ConfirmDeleteDialog";
 
 export const Matches = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { user } = useAuth();
+  const { activeView } = useView();
   const queryClient = useQueryClient();
-  const canUpload = user?.role === ROLES.ADMIN || user?.role === ROLES.COACH;
+  const canUpload = activeView === ROLES.ADMIN || activeView === ROLES.COACH;
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<MatchResponse | null>(null);
 
@@ -54,11 +56,22 @@ export const Matches = () => {
   } = useMatchUploadFlow();
 
 
-  const { data: teamsData } = useGetMyTeams();
-  const { data: matchesData, isLoading: isLoadingMatches } = useGetAllMatches();
+  const { data: teamsData } = useRoleTeams();
+  const matchView = activeView?.toUpperCase() ?? "";
+  const { active: parentView, selectedTeamIds, isLoading: childLoading, scopeTeams } = useChildScope();
+  const teamIds = parentView ? [...selectedTeamIds].filter((id): id is string => Boolean(id)).sort() : [];
+  const [page, setPage] = useListPage(`${matchView}|${teamIds.join(",")}`);
+  const { data: matchesData, isLoading: isLoadingMatches } = usePagedMatches({
+    page,
+    size: LIST_PAGE_SIZE,
+    view: matchView,
+    teamIds: parentView ? teamIds : undefined,
+    enabled: Boolean(activeView) && !childLoading,
+  });
+  useRetreatEmptyPage(page, matchesData?.items.length, matchesData?.totalPages, setPage);
 
-  const teams = (teamsData as unknown as TeamResponse[]) || [];
-  const matches = (matchesData as unknown as MatchResponse[]) || [];
+  const teams = scopeTeams(teamsData?.items ?? []);
+  const matches = matchesData?.items ?? [];
 
   const invalidateMatches = () => queryClient.invalidateQueries({ queryKey: getGetAllMatchesQueryKey() });
   const { mutate: deleteMatchMutate } = useDeleteMatch({ mutation: { onSuccess: invalidateMatches } });
@@ -66,8 +79,9 @@ export const Matches = () => {
   const coachTeamIds = new Set(teams.map((t) => t.id).filter(Boolean) as string[]);
 
   const canDeleteMatch = (match: MatchResponse) =>
-    user?.role === ROLES.ADMIN ||
-    (user?.role === ROLES.COACH && !!match.homeTeamId && coachTeamIds.has(match.homeTeamId));
+    activeView === ROLES.ADMIN ||
+    (activeView === ROLES.COACH &&
+      (!match.homeTeamId || coachTeamIds.has(match.homeTeamId)));
 
   const isUploadButtonDisabled =
     uploadPhase === 'uploading' ||
@@ -151,7 +165,7 @@ export const Matches = () => {
         </Box>
       )}
 
-      {isLoadingMatches ? (
+      {isLoadingMatches || childLoading ? (
         <LoadingPage />
       ) : matches.length === 0 ? (
         <Box sx={{ display: "flex", justifyContent: "center", mt: 6 }}>
@@ -170,6 +184,7 @@ export const Matches = () => {
               onDelete={canDeleteMatch(match) ? () => setDeleteTarget(match) : undefined}
             />
           ))}
+          <ListPager page={page} totalPages={matchesData?.totalPages ?? 0} onChange={setPage} />
         </Stack>
       )}
 
@@ -177,6 +192,7 @@ export const Matches = () => {
         open={!!deleteTarget}
         title={t('admin.delete-match')}
         description={t('admin.delete-match-confirm')}
+        hold
         onConfirm={() => { if (deleteTarget?.id) deleteMatchMutate({ id: deleteTarget.id }); }}
         onClose={() => setDeleteTarget(null)}
       />

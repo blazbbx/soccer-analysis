@@ -11,6 +11,9 @@ interface FormDialogProps {
   cancelLabel?: string;
   maxWidth?: 'xs' | 'sm' | 'md' | 'lg';
   error?: string | null;
+  /** A save is running: the submit button shows a spinner and cancel is disabled. */
+  saving?: boolean;
+  submitDisabled?: boolean;
   children: React.ReactNode;
 }
 
@@ -23,6 +26,8 @@ export const FormDialog = ({
   cancelLabel,
   maxWidth = 'sm',
   error,
+  saving = false,
+  submitDisabled = false,
   children,
 }: FormDialogProps) => {
   const { t } = useTranslation();
@@ -39,8 +44,8 @@ export const FormDialog = ({
         )}
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <SecondaryButton onClick={onClose}>{cancelLabel ?? t('common.cancel')}</SecondaryButton>
-        <PrimaryButton variant="contained" onClick={onSubmit}>
+        <SecondaryButton onClick={onClose} disabled={saving}>{cancelLabel ?? t('common.cancel')}</SecondaryButton>
+        <PrimaryButton variant="contained" onClick={onSubmit} loading={saving} disabled={submitDisabled}>
           {submitLabel ?? t('common.save')}
         </PrimaryButton>
       </DialogActions>

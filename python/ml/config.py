@@ -10,7 +10,7 @@ class Config:
     RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")
     RABBITMQ_PORT = int(os.getenv("RABBITMQ_PORT", 5672))
     RABBITMQ_USER = os.getenv("RABBITMQ_USER", "admin")
-    RABBITMQ_PASS = os.getenv("RABBITMQ_PASS", "password")
+    RABBITMQ_PASS = os.getenv("RABBITMQ_PASSWORD", "password")
 
     # MinIO — `MINIO_HOST/PORT` is what the worker connects to (inside Docker:
     # the service name `minio`). `MINIO_PUBLIC_SCHEME/HOST/PORT` is what the
@@ -22,8 +22,8 @@ class Config:
     MINIO_PUBLIC_SCHEME = os.getenv("MINIO_PUBLIC_SCHEME", "http")
     MINIO_PUBLIC_HOST = os.getenv("MINIO_PUBLIC_HOST", MINIO_HOST)
     MINIO_PUBLIC_PORT = int(os.getenv("MINIO_PUBLIC_PORT", MINIO_PORT))
-    MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "SPRING_BOOT_USER")
-    MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "SuperSecretKey123")
+    MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "WORKER_USER")
+    MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "dev-only-worker-secret")
     MINIO_BUCKET = os.getenv("MINIO_BUCKET", "tracking-data")
     RAW_VIDEOS_BUCKET = os.getenv("RAW_VIDEOS_BUCKET", "raw-videos")
 

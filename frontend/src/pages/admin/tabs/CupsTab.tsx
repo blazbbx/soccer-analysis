@@ -9,30 +9,36 @@ import {
   IconButton,
   Typography,
   Tooltip,
+  Alert,
 } from "@mui/material";
 import SettingsIcon from "@mui/icons-material/Settings";
 import { useTranslation } from "react-i18next";
-import { useGetAllCups } from "../../../api/generated/cups/cups";
-import { useGetMyTeams } from "../../../api/generated/teams/teams";
-import { type CupResponse, type TeamResponse } from "../../../api/generated/model";
+import { LIST_PAGE_SIZE } from "../../../api/paging";
+import { useListPage, usePagedCups, useRetreatEmptyPage } from "../../../api/pagedLists";
+import { ListPager } from "../../../components/ListPager";
+import { useRoleTeams } from "../../../api/roleTeams";
 import { ManageCupDialog } from "../dialogs/ManageCupDialog";
 import { LoadingPage } from "../../../components/LoadingPage";
+import { formatPersonName } from "../../../utils/stringUtils";
 
 export const CupsTab = () => {
   const { t } = useTranslation();
-  const [managedCup, setManagedCup] = useState<CupResponse | null>(null);
+  const [managedCup, setManagedCup] = useState<{ id?: string; name?: string | null } | null>(null);
+  const [page, setPage] = useListPage("cups");
+  const { data: cupsData, isLoading, isError } = usePagedCups({ page, size: LIST_PAGE_SIZE });
+  useRetreatEmptyPage(page, cupsData?.items.length, cupsData?.totalPages, setPage);
+  const { data: myTeamsData } = useRoleTeams();
 
-  const { data: cupsData, isLoading } = useGetAllCups();
-  const { data: myTeamsData } = useGetMyTeams();
-
-  const cups = (cupsData as unknown as CupResponse[]) ?? [];
-  const myTeams = (myTeamsData as unknown as TeamResponse[]) ?? [];
+  const cups = cupsData?.items ?? [];
+  const myTeams = myTeamsData?.items ?? [];
 
   if (isLoading) return <LoadingPage />;
 
   return (
     <Box>
-      {cups.length === 0 ? (
+      {isError ? (
+        <Alert severity="error">{t("cups.load-error")}</Alert>
+      ) : cups.length === 0 ? (
         <Typography color="text.secondary" sx={{ textAlign: "center", py: 4 }}>
           {t("admin.no-cups")}
         </Typography>
@@ -52,12 +58,12 @@ export const CupsTab = () => {
               <TableRow key={cup.id} hover>
                 <TableCell>{cup.name}</TableCell>
                 <TableCell>
-                  {cup.createdBy
-                    ? `${cup.createdBy.firstName ?? ""} ${cup.createdBy.lastName ?? ""}`.trim() || "—"
-                    : "—"}
+                  {cup.createdById
+                    ? formatPersonName(cup.createdByFirstName, cup.createdByLastName) || "—"
+                    : t("cups.deleted-user")}
                 </TableCell>
-                <TableCell>{cup.teams?.length ?? 0}</TableCell>
-                <TableCell>{cup.matches?.length ?? 0}</TableCell>
+                <TableCell>{cup.teamCount}</TableCell>
+                <TableCell>{cup.matchCount}</TableCell>
                 <TableCell align="right">
                   <Tooltip title={t("admin.manage-cup")}>
                     <IconButton size="small" onClick={() => setManagedCup(cup)}>
@@ -70,6 +76,9 @@ export const CupsTab = () => {
           </TableBody>
         </Table>
       )}
+      <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
+        <ListPager page={page} totalPages={cupsData?.totalPages ?? 0} onChange={setPage} />
+      </Box>
 
       <ManageCupDialog
         open={!!managedCup}

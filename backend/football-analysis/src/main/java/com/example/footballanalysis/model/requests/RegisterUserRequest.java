@@ -5,8 +5,11 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
+
 /**
  * Meghívó linkkel indított regisztrációhoz szükséges adatok.
+ * A gyerek saját belépéséhez szóló meghívónál (CHILD_LOGIN) a név nem kell: a fiók a játékosprofil nevét kapja.
  */
 public record RegisterUserRequest(
         @NotBlank(message = "{validation.email.required}")
@@ -15,18 +18,31 @@ public record RegisterUserRequest(
         @Size(max = 255, message = "{validation.email.max}")
         String email,
 
-        @NotBlank(message = "{validation.firstName.required}")
+        // Optional here: a child-login invite takes the name from the player profile. Every other invite
+        // requires it in UserRegistrationService.
         @Size(min = 2, max = 100, message = "{validation.firstName.size}")
         String firstName,
 
-        @NotBlank(message = "{validation.lastName.required}")
         @Size(min = 2, max = 100, message = "{validation.lastName.size}")
         String lastName,
 
         @NotBlank(message = "{validation.password.required}")
-        @Size(min = 6, max = 72, message = "{validation.password.size}")
+        @Size(min = 10, max = 72, message = "{validation.password.size}")
         String password,
 
         @NotBlank(message = "Invite token is required.")
-        String inviteToken
-) {}
+        String inviteToken,
+
+        String childFirstName,
+        String childLastName,
+        LocalDate childDateOfBirth,
+        LocalDate dateOfBirth
+) {
+    public RegisterUserRequest(String email, String firstName, String lastName, String password, String inviteToken) {
+        this(email, firstName, lastName, password, inviteToken, null, null, null, null);
+    }
+
+    public AcceptInviteRequest acceptance() {
+        return new AcceptInviteRequest(childFirstName, childLastName, childDateOfBirth, dateOfBirth, null);
+    }
+}

@@ -10,6 +10,7 @@ import com.example.footballanalysis.service.TeamService;
 import com.example.footballanalysis.service.UserService;
 import com.example.footballanalysis.model.requests.UploadMatchRequest;
 import com.example.footballanalysis.model.db.user.User;
+import com.example.footballanalysis.model.db.user.UserRole;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,6 +95,15 @@ class GlobalExceptionHandlerWebMvcTest {
         @Bean ClipService clipService()   { return Mockito.mock(ClipService.class); }
         @Bean TeamService teamService()   { return Mockito.mock(TeamService.class); }
         @Bean UserRegistrationService userRegistrationService() { return Mockito.mock(UserRegistrationService.class); }
+        @Bean com.example.footballanalysis.service.UserAccessService userAccessService() {
+            return Mockito.mock(com.example.footballanalysis.service.UserAccessService.class);
+        }
+        @Bean com.example.footballanalysis.service.MatchMediaUrls matchMediaUrls() {
+            return Mockito.mock(com.example.footballanalysis.service.MatchMediaUrls.class);
+        }
+        @Bean com.example.footballanalysis.service.MatchIngestionOrchestrator matchIngestionOrchestrator() {
+            return Mockito.mock(com.example.footballanalysis.service.MatchIngestionOrchestrator.class);
+        }
 
         /**
          * A tesztek mindig ENGLISH locale-t kapjanak.
@@ -216,7 +226,7 @@ class GlobalExceptionHandlerWebMvcTest {
                     .andExpect(jsonPath("$.errors.lastName[*]",  hasItem("Last name is required.")))
                     .andExpect(jsonPath("$.errors.lastName[*]",  hasItem("Last name must be between 2 and 100 characters long.")))
                     .andExpect(jsonPath("$.errors.password[*]",  hasItem("Password is required.")))
-                    .andExpect(jsonPath("$.errors.password[*]",  hasItem("Password must be between 6 and 72 characters long.")))
+                    .andExpect(jsonPath("$.errors.password[*]",  hasItem("Password must be between 10 and 72 characters long.")))
                     .andExpect(jsonPath("$.errors.role[*]",      hasItem("Role must be one of ADMIN, PLAYER, COACH, or FAN.")));
         }
 
@@ -228,7 +238,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email":     "not-an-email",
                       "firstName": "John",
                       "lastName":  "Doe",
-                      "password":  "secret123",
+                      "password":  "secret-pass-123",
                       "role":      "PLAYER"
                     }
                     """;
@@ -262,7 +272,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email":     "test@example.com",
                       "firstName": "John",
                       "lastName":  "Doe",
-                      "password":  "secret123",
+                      "password":  "secret-pass-123",
                       "role":      "PLAYER"
                     }
                     """;
@@ -299,7 +309,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email": "player@test.com",
                       "firstName": "Peter",
                       "lastName": "Parker",
-                      "password": "secret123",
+                      "password": "secret-pass-123",
                       "inviteToken": ""
                     }
                     """;
@@ -322,7 +332,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email": "player@test.com",
                       "firstName": "Peter",
                       "lastName": "Parker",
-                      "password": "secret123",
+                      "password": "secret-pass-123",
                       "inviteToken": "missing-token"
                     }
                     """;
@@ -348,7 +358,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email": "player@test.com",
                       "firstName": "Peter",
                       "lastName": "Parker",
-                      "password": "secret123",
+                      "password": "secret-pass-123",
                       "inviteToken": "expired-token"
                     }
                     """;
@@ -373,7 +383,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email": "player@test.com",
                       "firstName": "Peter",
                       "lastName": "Parker",
-                      "password": "secret123",
+                      "password": "secret-pass-123",
                       "inviteToken": "exhausted-token"
                     }
                     """;
@@ -398,7 +408,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "email": "player@test.com",
                       "firstName": "Peter",
                       "lastName": "Parker",
-                      "password": "secret123",
+                      "password": "secret-pass-123",
                       "inviteToken": "invite-token"
                     }
                     """;
@@ -437,7 +447,7 @@ class GlobalExceptionHandlerWebMvcTest {
         @DisplayName("GET /api/teams/{id} nem létező csapat → 404, nincs errors mező")
         void getTeam_notFound_returns404WithoutErrorsMap() throws Exception {
             UUID teamId = UUID.randomUUID();
-            given(teamService.getTeam(teamId))
+            given(teamService.getTeam(eq(teamId), nullable(User.class)))
                     .willThrow(new NotFoundException("Team not found: " + teamId));
 
             mockMvc.perform(get("/api/teams/{id}", teamId))
@@ -496,7 +506,7 @@ class GlobalExceptionHandlerWebMvcTest {
                       "shortName": "TM1"
                     }
                     """;
-            given(teamService.createTeam(any())).willThrow(
+            given(teamService.createTeam(any(), nullable(org.springframework.security.oauth2.jwt.Jwt.class))).willThrow(
                     new ConflictException("A team with this name already exists: Team1"));
 
             mockMvc.perform(post("/api/teams")
@@ -552,10 +562,10 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("GET /api/teams/me auth nélkül → 401 Unauthorized")
         void getMyTeams_withoutAuthentication_returns401() throws Exception {
-            given(teamService.getMyTeams(null))
+            given(teamService.getMyTeams(null, UserRole.COACH))
                     .willThrow(new UnauthorizedException("Authentication is required to access this resource."));
 
-            mockMvc.perform(get("/api/teams/me"))
+            mockMvc.perform(get("/api/teams/me").param("role", "COACH"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.status").value(401))
                     .andExpect(jsonPath("$.title").value("Unauthorized"))
@@ -565,10 +575,10 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("GET /api/teams/me támogatott szerepkör nélkül → 400")
         void getMyTeams_withoutSupportedRole_returns400() throws Exception {
-            given(teamService.getMyTeams(any()))
+            given(teamService.getMyTeams(any(), eq(UserRole.COACH)))
                     .willThrow(new BadRequestException("Authenticated token does not contain a supported role."));
 
-            mockMvc.perform(get("/api/teams/me").with(jwt()))
+            mockMvc.perform(get("/api/teams/me").param("role", "COACH").with(jwt()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.status").value(400))
                     .andExpect(jsonPath("$.title").value("Bad Request"))
@@ -578,10 +588,10 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("GET /api/teams/me ismert szerepkörrel, de nincs hozzá rendelt user → 404")
         void getMyTeams_userNotFound_returns404() throws Exception {
-            given(teamService.getMyTeams(any()))
+            given(teamService.getMyTeams(any(), eq(UserRole.COACH)))
                     .willThrow(new NotFoundException("Coach not found for authenticated user: coach@test.com"));
 
-            mockMvc.perform(get("/api/teams/me").with(jwt()))
+            mockMvc.perform(get("/api/teams/me").param("role", "COACH").with(jwt()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.status").value(404))
                     .andExpect(jsonPath("$.title").value("Resource Not Found"))
@@ -605,7 +615,8 @@ class GlobalExceptionHandlerWebMvcTest {
                       "originalFilename": "match.mp4",
                       "homeTeamColor": "Premier",
                       "awayTeamColor": "Premier",
-                      "refereeColor": "Elite"
+                      "refereeColor": "Elite",
+                      "fileSize": 1000000
                     }
                     """;
             given(matchService.initiateMatchUpload(any(UploadMatchRequest.class), nullable(User.class)))
@@ -629,7 +640,8 @@ class GlobalExceptionHandlerWebMvcTest {
                       "originalFilename": "match.mp4",
                       "homeTeamColor": "Premier",
                       "awayTeamColor": "Premier",
-                      "refereeColor": "Elite"
+                      "refereeColor": "Elite",
+                      "fileSize": 1000000
                     }
                     """;
             given(matchService.initiateMatchUpload(any(UploadMatchRequest.class), nullable(User.class)))
@@ -649,7 +661,7 @@ class GlobalExceptionHandlerWebMvcTest {
         @DisplayName("GET /api/matches/{id} nem létező mérkőzés → 404")
         void getMatch_notFound_returns404() throws Exception {
             UUID matchId = UUID.randomUUID();
-            given(matchService.getMatchDetails(matchId))
+            given(matchService.getMatchDetails(eq(matchId), nullable(User.class)))
                     .willThrow(new NotFoundException("Match not found: " + matchId));
 
             mockMvc.perform(get("/api/matches/{id}", matchId))
@@ -674,7 +686,7 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("NullPointerException a service-ben → 500, belső üzenet NEM látható a kliensnek")
         void nullPointerException_returns500_withGenericDetail() throws Exception {
-            given(userService.getAllUsers())
+            given(userService.getAllUsers(nullable(Integer.class), nullable(Integer.class), nullable(String.class)))
                     .willThrow(new NullPointerException("null at UserRepository.java:42 – INTERNAL"));
 
             mockMvc.perform(get("/api/users"))
@@ -689,7 +701,7 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("Bármilyen váratlan hiba → traceId és timestamp van a válaszban")
         void anyUnexpectedError_traceIdAndTimestampPresent() throws Exception {
-            given(userService.getAllUsers())
+            given(userService.getAllUsers(nullable(Integer.class), nullable(Integer.class), nullable(String.class)))
                     .willThrow(new IllegalStateException("internal state corrupt"));
 
             mockMvc.perform(get("/api/users"))
@@ -809,7 +821,8 @@ class GlobalExceptionHandlerWebMvcTest {
                       "name": "Arsenal"
                     }
                     """;
-            given(teamService.createTeam(any())).willThrow(new ConflictException("already exists"));
+            given(teamService.createTeam(any(), nullable(org.springframework.security.oauth2.jwt.Jwt.class)))
+                    .willThrow(new ConflictException("already exists"));
 
             mockMvc.perform(post("/api/teams")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -837,7 +850,8 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("500-as Internal Server Error válaszban is van traceId – logból megtalálható")
         void internalServerErrorResponse_hasTraceId() throws Exception {
-            given(userService.getAllUsers()).willThrow(new RuntimeException("crash"));
+            given(userService.getAllUsers(nullable(Integer.class), nullable(Integer.class), nullable(String.class)))
+                    .willThrow(new RuntimeException("crash"));
 
             mockMvc.perform(get("/api/users"))
                     .andExpect(jsonPath("$.traceId").isNotEmpty())

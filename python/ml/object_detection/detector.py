@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 import supervision as sv
+import torch
 from ultralytics import YOLO
 
 from config import config
@@ -24,6 +25,18 @@ class ObjectDetector:
         path = str(model_path or config.YOLO_MODEL_PATH)
         logger.info(f"[*] Loading YOLO model from {path}")
         self.model = YOLO(path)
+
+        if torch.cuda.is_available():
+            self.device: int | str = 0
+            self.model.to("cuda")
+            logger.info("[✓] Model loaded on GPU (cuda:0)")
+        else:
+            self.device = "cpu"
+            logger.warning(
+                "[!] CUDA not available (torch.cuda.is_available()=False); "
+                "YOLO will run on CPU. For GPU: start with docker-compose-gpu.yml "
+                "and NVIDIA Container Toolkit / Docker Desktop GPU support.",
+            )
 
         name_to_id = {name: idx for idx, name in self.model.names.items()}
         try:
@@ -47,6 +60,7 @@ class ObjectDetector:
             conf=min_conf,
             iou=config.NMS_IOU,
             verbose=False,
+            device=self.device,
         )[0]
         detections = sv.Detections.from_ultralytics(result)
 

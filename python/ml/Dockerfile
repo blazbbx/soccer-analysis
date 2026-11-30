@@ -24,8 +24,12 @@ WORKDIR /app
 #
 # UV_LINK_MODE=copy avoids the hardlink fallback warning when uv's cache is on a
 # different filesystem than /app (always true when we mount the cache from BuildKit).
+#
+# UV_PYTHON pins the image's own interpreter (as Dockerfile.gpu does): .python-version names the version of the GPU
+# image, and without the pin `uv run` would rebuild the whole environment with it at every container start.
 ENV PYTHONPATH=/app \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    UV_PYTHON=/usr/local/bin/python3
 
 # Install Python deps first so the layer is cached unless lockfiles change.
 # The BuildKit cache mount persists uv's download cache across rebuilds — so even
