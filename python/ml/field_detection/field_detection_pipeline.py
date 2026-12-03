@@ -10,14 +10,11 @@ import numpy as np
 
 from config import config
 from field_detection.corner_predictor import CornerPredictor
-from util.defisheyer import Defisheyer
+from soccer_shared.lens_correction import LensCorrection
 from util.minio_client import MinioClient
 from util.rabbitmq_client import RabbitMQClient
 
 logger = logging.getLogger(__name__)
-
-DEFISH_COEFFS = [0.1200, -0.0400, 0.0800, -0.1000]
-DEFISH_ZOOM = 0.75
 
 FRAME_TIMESTAMP_SECONDS = 180
 
@@ -41,8 +38,10 @@ class FieldDetectionPipeline:
             message = json.loads(body)
             video_url = message["videoUrl"]
             match_id = message["matchId"]
+            lens_correction = LensCorrection.from_message(message.get("lens"))
 
             logger.info(f"[➡] Field detection request for matchId={match_id}")
+            logger.info(f"[*] Lens correction: {lens_correction.describe()}")
 
             temp_frame_path = self._extract_frame(video_url, match_id)
             frame = cv2.imread(temp_frame_path)
@@ -50,7 +49,7 @@ class FieldDetectionPipeline:
                 msg = f"Failed to read extracted frame: {temp_frame_path}"
                 raise RuntimeError(msg)
 
-            defished = self._defish(frame)
+            defished = self._correct_lens(frame, lens_correction)
             corners = self.corner_predictor.predict_corners(defished)
 
             defished_url = self._upload_image(defished, match_id)
@@ -123,13 +122,15 @@ class FieldDetectionPipeline:
 
         return out_path
 
-    def _defish(self, frame: np.ndarray) -> np.ndarray:
+    def _correct_lens(
+        self, frame: np.ndarray, lens_correction: LensCorrection
+    ) -> np.ndarray:
+        """Return the lens-corrected frame for this message's lens settings."""
         # Maps are tied to input resolution, so we rebuild per-video in case
         # different cameras stream at different resolutions.
-        h, w = frame.shape[:2]
-        defisheyer = Defisheyer(coefficients=DEFISH_COEFFS, zoom_factor=DEFISH_ZOOM)
-        defisheyer.initialize_maps(w, h)
-        return defisheyer.undistort(frame)
+        height, width = frame.shape[:2]
+        lens_correction.prepare_for_frame_size(width, height)
+        return lens_correction.correct_frame(frame)
 
     def _upload_image(self, image: np.ndarray, match_id: str) -> str:
         success, buffer = cv2.imencode(".jpg", image)

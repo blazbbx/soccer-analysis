@@ -11,6 +11,10 @@ dependencies = [
     "numpy>=2.4.5",
     "pathlib>=1.0.1",
     "pika>=1.4.0",
+    "soccer-shared",
     "supervision>=0.28.0",
     "ultralytics>=8.4.51",
 ]
+
+[tool.uv.sources]
+soccer-shared = { path = "../shared", editable = true }

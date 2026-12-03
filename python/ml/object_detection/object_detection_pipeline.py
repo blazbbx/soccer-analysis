@@ -7,6 +7,7 @@ import uuid
 from config import config
 from object_detection.detector import ObjectDetector
 from object_detection.video_processor import VideoFrameProcessor
+from soccer_shared.lens_correction import LensCorrection
 from util.minio_client import MinioClient
 from util.rabbitmq_client import RabbitMQClient
 
@@ -58,6 +59,7 @@ class ObjectDetectionPipeline:
             home_hex = _require_color(message, "homeTeamColor", match_id)
             away_hex = _require_color(message, "awayTeamColor", match_id)
             referee_hex = _require_color(message, "refereeColor", match_id)
+            lens_correction = LensCorrection.from_message(message.get("lens"))
 
             logger.info(
                 f"[➡] Object detection request for matchId={match_id}, file={file_name}",
@@ -66,6 +68,7 @@ class ObjectDetectionPipeline:
                 f"[*] Corners={corners}, "
                 f"home={home_hex}, away={away_hex}, ref={referee_hex}",
             )
+            logger.info(f"[*] Lens correction: {lens_correction.describe()}")
 
             temp_video_path = self._download_video(bucket_name, file_name, match_id)
 
@@ -75,6 +78,7 @@ class ObjectDetectionPipeline:
                 home_hex=home_hex,
                 away_hex=away_hex,
                 referee_hex=referee_hex,
+                lens_correction=lens_correction,
             )
             tracking = processor.process(temp_video_path)
 

@@ -26,6 +26,8 @@ services:
   object-detection-worker:
     build:
       context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
       dockerfile: Dockerfile.gpu
     deploy:
       resources:

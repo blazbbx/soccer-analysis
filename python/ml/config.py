@@ -1,5 +1,4 @@
 import os
-from typing import ClassVar
 
 
 class Config:
@@ -26,13 +25,6 @@ class Config:
     MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "SuperSecretKey123")
     MINIO_BUCKET = os.getenv("MINIO_BUCKET", "tracking-data")
     RAW_VIDEOS_BUCKET = os.getenv("RAW_VIDEOS_BUCKET", "raw-videos")
-
-    # Defisheying — same coefficients the field-detection pipeline uses.
-    DEFISH_COEFFS: ClassVar[list[float]] = [
-        float(x)
-        for x in os.getenv("DEFISH_COEFFS", "0.1200,-0.0400,0.0800,-0.1000").split(",")
-    ]
-    DEFISH_ZOOM = float(os.getenv("DEFISH_ZOOM", "0.75"))
 
     # YOLO model
     YOLO_MODEL_PATH = os.getenv("YOLO_MODEL_PATH", "ml_models/best.pt")

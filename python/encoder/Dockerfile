@@ -27,6 +27,9 @@ ENV UV_LINK_MODE=copy
 # The BuildKit cache mount persists uv's download cache across rebuilds — so even
 # when uv.lock changes (adding a dep, bumping a version), only the diff is fetched
 # from PyPI instead of redownloading every wheel from scratch.
+# Shared code (python/shared), passed in by compose as the extra build context "shared";
+# /shared is the ../shared path dependency in pyproject.toml.
+COPY --from=shared . /shared
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project

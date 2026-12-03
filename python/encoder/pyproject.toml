@@ -11,4 +11,8 @@ dependencies = [
     "numpy>=2.0.0",
     "opencv-python>=4.10.0",
     "pika>=1.4.0",
+    "soccer-shared",
 ]
+
+[tool.uv.sources]
+soccer-shared = { path = "../shared", editable = true }

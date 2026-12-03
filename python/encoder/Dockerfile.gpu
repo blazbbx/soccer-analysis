@@ -48,6 +48,9 @@ WORKDIR /app
 ENV UV_LINK_MODE=copy \
     UV_PYTHON=/usr/bin/python3.13
 
+# Shared code (python/shared), passed in by compose as the extra build context "shared";
+# /shared is the ../shared path dependency in pyproject.toml.
+COPY --from=shared . /shared
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project

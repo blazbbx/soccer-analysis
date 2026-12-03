@@ -158,6 +158,8 @@ services:
   encoder-worker:
     build:
       context: ./python/encoder
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-encoder-worker
     depends_on:
       rabbitmq:
@@ -202,6 +204,8 @@ services:
   field-detection-worker:
     build:
       context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-field-detection-worker
     command: uv run python field_detection/field_detection_pipeline.py
     depends_on:
@@ -233,6 +237,8 @@ services:
   object-detection-worker:
     build:
       context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-object-detection-worker
     command: uv run python object_detection/object_detection_pipeline.py
     depends_on:

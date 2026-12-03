@@ -9,7 +9,7 @@ from object_detection.detector import ObjectDetector
 from object_detection.event_detector import EventDetector
 from object_detection.minimap_calculator import MinimapCalculator
 from object_detection.team_classifier import TeamClassifier
-from util.defisheyer import Defisheyer
+from soccer_shared.lens_correction import LensCorrection
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +38,10 @@ class VideoFrameProcessor:
         home_hex: str,
         away_hex: str,
         referee_hex: str,
+        lens_correction: LensCorrection,
     ):
         self.detector = detector
+        self.lens_correction = lens_correction
         self.corners_xy = corners_xy
         self.team_classifier = TeamClassifier(home_hex, away_hex, referee_hex)
 
@@ -85,13 +87,9 @@ class VideoFrameProcessor:
             f"@ {video_info.fps}fps, {total_frames} frames",
         )
 
-        logger.info("[*] Initializing defish maps...")
-        defisheyer = Defisheyer(
-            coefficients=config.DEFISH_COEFFS,
-            zoom_factor=config.DEFISH_ZOOM,
-        )
-        defisheyer.initialize_maps(video_info.width, video_info.height)
-        logger.info("[*] Defish maps ready. Starting per-frame inference loop...")
+        logger.info("[*] Preparing lens correction...")
+        self.lens_correction.prepare_for_frame_size(video_info.width, video_info.height)
+        logger.info("[*] Lens correction ready. Starting per-frame inference loop...")
 
         # Bboxes are detected on the native-resolution defished frame, but the
         # frontend renders them on the HLS-encoded video (1280x720 by default).
@@ -113,7 +111,7 @@ class VideoFrameProcessor:
         last_frame_idx = -1
 
         for frame_idx, raw_frame in enumerate(frames):
-            defished = defisheyer.undistort(raw_frame)
+            defished = self.lens_correction.correct_frame(raw_frame)
 
             players, balls = self.detector.detect(defished)
 
