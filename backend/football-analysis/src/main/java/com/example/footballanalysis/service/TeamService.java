@@ -359,7 +359,6 @@ public class TeamService {
 
         // Read before the roster rows go: afterwards these children cannot be found to recalculate.
         List<UUID> rosterProfileIds = teamRosterRepository.findProfileIdsByTeamId(id);
-        Map<UUID, Set<UUID>> requiringClubsBefore = medicalRequirementService.requiringClubIdsNow(rosterProfileIds);
         clearTeamMemberships(team);
         rehomeOpenChildLoginInvites(id);
         teamInviteRepository.deleteAllByTeam_Id(id);
@@ -373,7 +372,7 @@ public class TeamService {
 
         teamRepository.delete(team);
         teamRepository.flush();
-        medicalRequirementService.recalculate(rosterProfileIds, requiringClubsBefore);
+        medicalRequirementService.recalculate(rosterProfileIds);
 
         minioObjectCleanupService.deleteMatchArtifactsForTeamDeletion(homeMatches, clips);
         
@@ -549,12 +548,11 @@ public class TeamService {
             throw new ConflictException("error.team.player.not_member", new Object[0], "Player not in team.");
         }
 
-        Map<UUID, Set<UUID>> requiringClubsBefore = medicalRequirementService.requiringClubIdsNow(List.of(profileId));
         teamEventService.releaseSeatsForRosterRemoval(profileId, teamId, actor);
         homeworkRecipients.releaseForRosterRemoval(profileId, teamId);
         teamRosterRepository.deleteById(rosterId);
         teamRosterRepository.flush();
-        medicalRequirementService.recalculate(List.of(profileId), requiringClubsBefore);
+        medicalRequirementService.recalculate(List.of(profileId));
         UUID linkedUserId = profile.getLinkedUser() != null ? profile.getLinkedUser().getId() : null;
         if (linkedUserId != null && playerProfileRepository.findTeamIdsByLinkedUserId(linkedUserId).isEmpty()) {
             extraHatService.revokeHat(linkedUserId, UserRole.PLAYER);

@@ -8,10 +8,8 @@ import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import { useTranslation } from "react-i18next";
 import {
   CLUB_MEDICAL_FILTERS,
-  clubMedicalAccessesQueryKey,
   clubMedicalStatusQueryKey,
   clubMedicalTeamsQueryKey,
-  getClubMedicalAdminAccesses,
   getClubMedicalStatus,
   type ClubMedicalFilter,
   type ClubMedicalStatusItem,
@@ -22,9 +20,8 @@ import { ClubMedicalSettingsPanel } from "../../../components/medical/MedicalSet
 import { MedicalInPersonDialog, MedicalVerifyDialog, openMedicalFileInNewTab } from "../../../components/medical/MedicalDialogs";
 import { MedicalSection } from "../../../components/medical/MedicalSection";
 import { MedicalStateIcon } from "../../../components/medical/MedicalBits";
-import { formatInstant, MEDICAL_COLORS, medicalSentence, problemDetail } from "../../../components/medical/medicalFormat";
+import { MEDICAL_COLORS, medicalSentence, problemDetail } from "../../../components/medical/medicalFormat";
 
-const PAGE_SIZE = 20;
 const CHILDREN_PAGE_SIZE = 10;
 const ALL_TEAMS = "all";
 
@@ -41,7 +38,6 @@ export const ClubMedicalTab = ({ clubId, isPlatformAdmin }: { clubId: string; is
     <Stack spacing={3}>
       <ClubMedicalSettingsPanel clubId={clubId} readOnly={isPlatformAdmin} platformAdmin={isPlatformAdmin} />
       {!isPlatformAdmin && <ClubMedicalChildren clubId={clubId} />}
-      {!isPlatformAdmin && <ClubMedicalAccesses clubId={clubId} />}
       {isPlatformAdmin && (
         <Typography variant="caption" color="text.secondary">{t("medical.club.admin-no-list")}</Typography>
       )}
@@ -257,41 +253,6 @@ const ClubMedicalChildren = ({ clubId }: { clubId: string }) => {
           </DialogActions>
         </Dialog>
       )}
-    </Box>
-  );
-};
-
-/** The platform admin's accesses shown to this club, newest first. */
-const ClubMedicalAccesses = ({ clubId }: { clubId: string }) => {
-  const { t, i18n } = useTranslation();
-  const [page, setPage] = useState(1);
-  const { data, error } = useQuery({
-    queryKey: clubMedicalAccessesQueryKey(clubId, page),
-    queryFn: () => getClubMedicalAdminAccesses(clubId, page, PAGE_SIZE),
-    enabled: clubId.length > 0,
-    retry: false,
-  });
-  if (error || !data) return null;
-  return (
-    <Box sx={{ p: 2.5, borderRadius: 3, border: "1px solid", borderColor: "divider" }}>
-      <Stack spacing={1.5}>
-        <Typography variant="body1" fontWeight={700}>{t("medical.club.accesses-title")}</Typography>
-        {data.items.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">{t("medical.club.accesses-empty")}</Typography>
-        ) : (
-          data.items.map((access) => (
-            <Box key={access.id ?? access.createdAt} sx={{ p: 1.25, borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-              <Typography variant="body2" fontWeight={700}>
-                {formatInstant(access.createdAt, i18n.language)} · {t(`medical.admin.action.${access.action}`)} · {access.playerName}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                {formatPersonName(access.adminFirstName, access.adminLastName) || t("medical.club.unknown-admin")}: {access.reason}
-              </Typography>
-            </Box>
-          ))
-        )}
-        {data.totalPages > 1 && <Pagination count={data.totalPages} page={page} onChange={(_event, next) => setPage(next)} />}
-      </Stack>
     </Box>
   );
 };

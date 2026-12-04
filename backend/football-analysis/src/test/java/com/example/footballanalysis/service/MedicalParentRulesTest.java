@@ -7,21 +7,19 @@ import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
-import com.example.footballanalysis.model.db.MedicalAdminAccess;
+import com.example.footballanalysis.model.db.Club;
 import com.example.footballanalysis.model.db.MedicalCertificate;
-import com.example.footballanalysis.model.db.MedicalParentSeen;
-import com.example.footballanalysis.model.db.MedicalParentSeenId;
 import com.example.footballanalysis.model.db.MedicalResult;
 import com.example.footballanalysis.model.db.MedicalSubmitterRole;
 import com.example.footballanalysis.model.db.PlayerParentId;
 import com.example.footballanalysis.model.db.PlayerProfile;
+import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.SetMedicalUploadRightRequest;
 import com.example.footballanalysis.model.requests.SubmitMedicalCertificateRequest;
 import com.example.footballanalysis.repository.AuditEventRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.MedicalCertificateRepository;
-import com.example.footballanalysis.repository.MedicalParentSeenRepository;
+import com.example.footballanalysis.repository.MedicalClubAcceptanceRepository;
 import com.example.footballanalysis.repository.PlayerParentRepository;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import com.example.footballanalysis.repository.TeamMembershipQuery;
@@ -60,7 +58,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * The age rules and the parent's unread mark (docs/sportorvosi-jogszeruseg.md, PR 12), with the real
+ * The age rules (docs/sportorvosi-jogszeruseg.md, PR 12), with the real
  * {@link MedicalAccessService} and {@link MedicalAgePolicy} on a fixed Budapest clock.
  */
 @ExtendWith(MockitoExtension.class)
@@ -71,7 +69,7 @@ class MedicalParentRulesTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 10, 29);
 
     @Mock private MedicalCertificateRepository certificateRepository;
-    @Mock private MedicalAdminAccessRepository adminAccessRepository;
+    @Mock private MedicalClubAcceptanceRepository acceptanceRepository;
     @Mock private PlayerProfileRepository playerProfileRepository;
     @Mock private PlayerParentRepository playerParentRepository;
     @Mock private TeamRepository teamRepository;
@@ -85,7 +83,6 @@ class MedicalParentRulesTest {
     @Mock private MedicalCompliance compliance;
     @Mock private AuditEventService auditEventService;
     @Mock private AuditEventRepository auditEventRepository;
-    @Mock private MedicalParentSeenRepository parentSeenRepository;
     @Mock private PlatformTransactionManager transactionManager;
 
     private MedicalCertificateService service;
@@ -99,10 +96,10 @@ class MedicalParentRulesTest {
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneId.of("Europe/Budapest"));
         MedicalAccessService access = new MedicalAccessService(userAccessService, playerParentRepository, teamMembershipQuery,
-                medicalRequirement, playerProfileRepository, new MedicalAgePolicy(clock));
-        service = new MedicalCertificateService(certificateRepository, adminAccessRepository, playerProfileRepository, teamRepository,
+                medicalRequirement, playerProfileRepository, new MedicalAgePolicy(clock), acceptanceRepository);
+        service = new MedicalCertificateService(certificateRepository, playerProfileRepository, teamRepository,
                 teamRosterRepository, teamMembershipQuery, userRepository, userAccessService, access, medicalRequirement, fileStore,
-                storageGuard, compliance, auditEventService, auditEventRepository, parentSeenRepository, clock, transactionManager);
+                storageGuard, compliance, auditEventService, auditEventRepository, acceptanceRepository, clock, transactionManager);
         profile = new PlayerProfile();
         profile.setId(UUID.randomUUID());
         parent = parent();
@@ -121,7 +118,12 @@ class MedicalParentRulesTest {
         when(playerParentRepository.existsById(new PlayerParentId(otherParent.getId(), profile.getId()))).thenReturn(true);
         when(userAccessService.hasHat(clubAdmin, UserRole.CLUB_ADMIN)).thenReturn(true);
         UUID clubId = UUID.randomUUID();
-        when(medicalRequirement.requiringClubIds(profile.getId())).thenReturn(Set.of(clubId));
+        Club club = MedicalClubBindingStubs.readyClub(clubId, "Kék FC");
+        Team team = new Team();
+        team.setId(UUID.randomUUID());
+        team.setClub(club);
+        when(medicalRequirement.requiringTeams(profile.getId())).thenReturn(List.of(team));
+        when(acceptanceRepository.findClubIdsByProfileId(profile.getId())).thenReturn(Set.of(clubId));
         when(userAccessService.isClubAdmin(clubAdmin, clubId)).thenReturn(true);
         when(medicalRequirement.isRequired(profile.getId())).thenReturn(true);
         when(medicalRequirement.requiredProfileIds(anyCollection())).thenReturn(Set.of(profile.getId()));
@@ -130,7 +132,7 @@ class MedicalParentRulesTest {
         when(certificateRepository.findPendingByProfileId(profile.getId())).thenReturn(List.of());
         when(compliance.isClubReady(any())).thenReturn(true);
         when(fileStore.uploadUrl(anyString(), anyString(), anyLong())).thenReturn("http://minio/put");
-        MedicalClubBindingStubs.wire(medicalRequirement, null, profile.getId(), MedicalClubBindingStubs.readyClub(clubId, "Kék FC"));
+        MedicalClubBindingStubs.wire(medicalRequirement, null, profile.getId(), club);
     }
 
     // ---------------------------------------------------------------- upload right
@@ -196,17 +198,16 @@ class MedicalParentRulesTest {
         fileRow();
 
         assertThatThrownBy(() -> service.getStatus(profile.getId(), parent)).isInstanceOf(ForbiddenException.class);
-        var children = service.childSummaries(List.of(profile), parent);
+        var children = service.childSummaries(List.of(profile));
         assertThat(children.get(profile.getId()).adultManaged()).isTrue();
         assertThat(children.get(profile.getId()).required()).isFalse();
         assertThat(children.get(profile.getId()).status()).isNull();
-        assertThat(children.get(profile.getId()).unseen()).isFalse();
 
         var answer = service.setParentAccess(new SetMedicalUploadRightRequest(true), player);
         assertThat(answer.allowed()).isTrue();
         verify(auditEventService).record(eq("MEDICAL_PARENT_ACCESS_SET"), eq(player.getId()), eq("PLAYER_PROFILE"), any(), any());
         assertThat(service.getStatus(profile.getId(), parent).required()).isTrue();
-        assertThat(service.childSummaries(List.of(profile), parent).get(profile.getId()).adultManaged()).isFalse();
+        assertThat(service.childSummaries(List.of(profile)).get(profile.getId()).adultManaged()).isFalse();
     }
 
     @Test
@@ -227,78 +228,17 @@ class MedicalParentRulesTest {
     }
 
     @Test
-    void theAdultPlayerSeesTheAccessesNoClubSeesAndItsOwnFlags() {
+    void theAdultPlayerSeesItsOwnFlags() {
         profile.setDateOfBirth(TODAY.minusYears(20));
         fileRow();
-        MedicalAdminAccess access = clublessAccess(NOW.minusSeconds(60));
-        when(adminAccessRepository.findWithoutClubByProfileId(profile.getId())).thenReturn(List.of(access));
 
         var mine = service.getMyStatus(player);
 
         assertThat(mine.adult()).isTrue();
         assertThat(mine.parentAccessAllowed()).isFalse();
         assertThat(mine.certificateId()).isNotNull();
-        assertThat(mine.adminAccesses()).hasSize(1);
+        assertThat(mine.seenBy()).extracting(item -> item.clubName()).containsExactly("Kék FC");
         assertThatThrownBy(() -> service.getStatus(profile.getId(), parent)).isInstanceOf(ForbiddenException.class);
-    }
-
-    // ---------------------------------------------------------------- unread mark
-
-    @Test
-    void aCertificateSomeoneElseEnteredIsUnreadForEachParentUntilTheyOpenIt() {
-        profile.setDateOfBirth(TODAY.minusYears(12));
-        MedicalCertificate current = fileRow();
-        current.setSubmittedByUserId(UUID.randomUUID());
-        current.setSubmittedByRole(MedicalSubmitterRole.COACH);
-
-        assertThat(service.getStatus(profile.getId(), parent).unseen()).isTrue();
-        assertThat(service.childSummaries(List.of(profile), parent).get(profile.getId()).unseen()).isTrue();
-
-        MedicalParentSeen seen = new MedicalParentSeen();
-        seen.setId(new MedicalParentSeenId(profile.getId(), parent.getId()));
-        seen.setCertificateId(current.getId());
-        seen.setSeenAt(NOW);
-        service.markSeen(profile.getId(), current.getId(), parent);
-        verify(parentSeenRepository).save(org.mockito.ArgumentMatchers.argThat(row -> row.getCertificateId().equals(current.getId())
-                && row.getId().getParentUserId().equals(parent.getId()) && NOW.equals(row.getSeenAt())));
-
-        when(parentSeenRepository.findById(new MedicalParentSeenId(profile.getId(), parent.getId()))).thenReturn(Optional.of(seen));
-        when(parentSeenRepository.findByParentAndProfileIdIn(eq(parent.getId()), anyCollection())).thenReturn(List.of(seen));
-        assertThat(service.getStatus(profile.getId(), parent).unseen()).isFalse();
-        assertThat(service.childSummaries(List.of(profile), parent).get(profile.getId()).unseen()).isFalse();
-        // The other parent has not looked yet.
-        assertThat(service.getStatus(profile.getId(), otherParent).unseen()).isTrue();
-    }
-
-    @Test
-    void theParentsOwnSubmissionIsNotUnreadButANewerBreakGlassAccessIs() {
-        profile.setDateOfBirth(TODAY.minusYears(12));
-        MedicalCertificate current = fileRow();
-        current.setSubmittedByUserId(parent.getId());
-        assertThat(service.getStatus(profile.getId(), parent).unseen()).isFalse();
-
-        MedicalParentSeen seen = new MedicalParentSeen();
-        seen.setId(new MedicalParentSeenId(profile.getId(), parent.getId()));
-        seen.setCertificateId(current.getId());
-        seen.setSeenAt(NOW.minusSeconds(3_600));
-        when(parentSeenRepository.findById(seen.getId())).thenReturn(Optional.of(seen));
-        MedicalAdminAccess access = clublessAccess(NOW.minusSeconds(60));
-        when(adminAccessRepository.findWithoutClubByProfileId(profile.getId())).thenReturn(List.of(access));
-
-        var status = service.getStatus(profile.getId(), parent);
-        assertThat(status.unseen()).isTrue();
-        assertThat(status.adminAccesses()).hasSize(1);
-    }
-
-    @Test
-    void onlyTheCurrentRowCanBeAcknowledgedAndOnlyByAParent() {
-        profile.setDateOfBirth(TODAY.minusYears(12));
-        MedicalCertificate current = fileRow();
-
-        assertCode(() -> service.markSeen(profile.getId(), UUID.randomUUID(), parent), "error.medical.not_current");
-        User stranger = parent();
-        assertCode(() -> service.markSeen(profile.getId(), current.getId(), stranger), "error.auth.forbidden");
-        verify(parentSeenRepository, never()).save(any());
     }
 
     // ---------------------------------------------------------------- helpers
@@ -320,17 +260,6 @@ class MedicalParentRulesTest {
         when(certificateRepository.findById(row.getId())).thenReturn(Optional.of(row));
         when(certificateRepository.findCurrentByProfileIdIn(anyCollection())).thenReturn(List.of(row));
         return row;
-    }
-
-    private MedicalAdminAccess clublessAccess(Instant at) {
-        MedicalAdminAccess access = new MedicalAdminAccess();
-        access.setId(UUID.randomUUID());
-        access.setPlayerProfileId(profile.getId());
-        access.setAction(MedicalAdminAccess.Action.READ);
-        access.setReason("The parent asked what is stored about the child.");
-        access.setCreatedAt(at);
-        when(adminAccessRepository.findWithoutClubByProfileIdIn(anyCollection())).thenReturn(List.of(access));
-        return access;
     }
 
     private static User parent() {

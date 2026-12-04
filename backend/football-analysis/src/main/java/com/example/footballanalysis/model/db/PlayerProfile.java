@@ -14,13 +14,9 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -62,11 +58,6 @@ public class PlayerProfile {
 
     @Column(name = "medical_retention_years")
     private Integer medicalRetentionYears;
-
-    /** The clubs that last required the certificate, kept once it stops being required. Empty while it is required. */
-    @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "medical_last_required_club_ids", nullable = false, columnDefinition = "uuid[]")
-    private List<UUID> medicalLastRequiredClubIds = new ArrayList<>();
 
     /** An adult player lets the parents see the sport medical data. Has no meaning under 18. */
     @Column(name = "medical_parent_access_allowed", nullable = false)

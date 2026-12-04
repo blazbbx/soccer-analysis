@@ -155,20 +155,16 @@ class RoutePermissionsConfigTest {
         assertThat(roles(routes, "GET", "/api/player-profiles/*/medical-certificates/*/file"))
                 .containsExactly("admin", "club_admin", "coach", "parent", "player");
         assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/verification")).containsExactly("club_admin", "coach");
-        assertThat(roles(routes, "DELETE", "/api/player-profiles/*/medical/verification")).containsExactly("club_admin", "coach");
         assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/rejection")).containsExactly("club_admin", "coach");
-        assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/date-correction")).containsExactly("club_admin", "coach");
         assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/in-person")).containsExactly("club_admin", "coach");
         assertThat(roles(routes, "GET", "/api/clubs/*/medical-status")).containsExactly("club_admin");
-        assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/seen")).containsExactly("parent");
         assertThat(roles(routes, "PUT", "/api/me/medical/parent-access")).containsExactly("player");
+        assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/club-acceptances")).containsExactly("parent", "player");
         assertThat(roles(routes, "DELETE", "/api/player-profiles/*/medical-certificates/*"))
                 .containsExactly("admin", "club_admin", "parent", "player");
-        // The platform admin has no medical view: it reads only through admin-access, with a reason.
+        // The platform admin has no medical view at all (docs/tervek/sportorvosi-egyszerusites.md).
         assertThat(roles(routes, "GET", "/api/player-profiles/*/medical"))
                 .containsExactly("club_admin", "coach", "parent", "player");
-        assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/admin-access")).containsExactly("admin");
-        assertThat(roles(routes, "POST", "/api/player-profiles/*/medical/admin-withdrawal")).containsExactly("admin");
         assertThat(roles(routes, "PUT", "/api/player-profiles/*/medical-upload-right"))
                 .containsExactly("admin", "club_admin", "parent");
         assertThat(roles(routes, "GET", "/api/me/medical")).containsExactly("player");
@@ -177,7 +173,6 @@ class RoutePermissionsConfigTest {
         assertThat(roles(routes, "PUT", "/api/teams/*/medical-mode")).containsExactly("club_admin");
         assertThat(roles(routes, "GET", "/api/clubs/*/medical-settings")).containsExactly("admin", "club_admin");
         assertThat(roles(routes, "PUT", "/api/clubs/*/medical-settings")).containsExactly("club_admin");
-        assertThat(roles(routes, "GET", "/api/clubs/*/medical-admin-accesses")).containsExactly("club_admin");
         assertThat(roles(routes, "PUT", "/api/clubs/*/medical-notice")).containsExactly("club_admin");
         assertThat(roles(routes, "DELETE", "/api/clubs/*/medical-notice")).containsExactly("club_admin");
         assertThat(roles(routes, "GET", "/api/clubs/*/medical-notice"))
@@ -187,8 +182,13 @@ class RoutePermissionsConfigTest {
         List<String> paths = routes.stream().map(route -> String.valueOf(route.get("path"))).toList();
         assertThat(paths.indexOf("/api/player-profiles/*/medical-certificates/*/complete"))
                 .isLessThan(paths.indexOf("/api/player-profiles/*/medical-certificates"));
-        assertThat(paths.indexOf("/api/player-profiles/*/medical/admin-access"))
+        assertThat(paths.indexOf("/api/player-profiles/*/medical/in-person"))
                 .isLessThan(paths.indexOf("/api/player-profiles/*/medical"));
+        // The removed routes are not listed (docs/tervek/sportorvosi-egyszerusites.md).
+        assertThat(paths).doesNotContain("/api/player-profiles/*/medical-certificates/*/share",
+                "/api/player-profiles/*/medical/date-correction", "/api/player-profiles/*/medical/seen",
+                "/api/player-profiles/*/medical/admin-access", "/api/player-profiles/*/medical/admin-withdrawal",
+                "/api/clubs/*/medical-admin-accesses");
         // Only the privacy notice is open to every signed-in role, fans too: it is not secret.
         assertThat(routes.stream().filter(route -> String.valueOf(route.get("path")).contains("medical"))
                 .filter(route -> !String.valueOf(route.get("path")).endsWith("/medical-notice")))

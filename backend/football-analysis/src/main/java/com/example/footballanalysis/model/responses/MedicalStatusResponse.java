@@ -13,18 +13,20 @@ import java.util.UUID;
  * a coach gets only the date and the light, and a profile that does not need a certificate
  * returns {@code required: false} (plus the current file's id to the parent).
  * Only the player's own {@code /me/medical} carries {@code profileId}: the upload and file endpoints need it.
- * {@code adminAccesses} goes only to the parent: the platform admin's accesses that no club sees.
  * {@code notices} are the requiring clubs' privacy notices, shown next to the acknowledgement; not to the coach.
  * {@code resultAllowsTraining} and {@code resultAllowsCompeting} are what the paper says, not a permission: they come
  * only with {@code status}, and are shown only with its sentence. {@code fileRequired}: the next submission needs
  * the redacted copy; {@code fileRequestedNext}: it does, but the current row is date-only and stays valid until it ends.
- * {@code coachFileAccess}: a club asking for the file lets the coach open it now. {@code unseen} goes only to the
- * parent: someone else submitted the current row, or a break-glass access is new, and the parent has not looked yet.
+ * {@code coachFileAccess}: a club asking for the file lets the coach open it now.
  * {@code adult} and {@code parentAccessAllowed} come only on the player's own {@code /me/medical}.
- * {@code sharedWith} (the clubs that see the current row) and {@code shareableClubs} (requiring, ready clubs it can still
- * be shared with) go only to the parent and the child's own account; {@code shareableClubs} only to those who may share.
- * {@code submissionOpen}: a new certificate can be submitted now, because a club it would go to is ready: for the
- * parent and the child any requiring club, for a club admin or a coach its own club.
+ * {@code seenBy}: the clubs that see the certificate now (requiring, ready and accepted), and {@code clubsAwaitingAcceptance}:
+ * requiring, ready clubs whose notice the family has not accepted yet, each with its law and notice; both only to the
+ * parent and the child's own account. {@code acceptancePending}: only to a club admin or a coach, true while the family
+ * has not accepted its club, so it sees no certificate.
+ * {@code submissionOpen}: a new certificate can be submitted now, because a requiring club is ready: for the parent and
+ * the child any requiring club, for a club admin or a coach its own club.
+ * {@code verifyMethod}: only to a coach who sees an unverified certificate, the method its verification takes
+ * ({@code ORIGINAL} or {@code FILE}): from the file only where the certificate has one and the coach's club asks for it.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Builder(toBuilder = true)
@@ -45,7 +47,6 @@ public record MedicalStatusResponse(
         List<MedicalHistoryItemResponse> history,
         Boolean canUploadMedical,
         UUID profileId,
-        List<MedicalAdminAccessItem> adminAccesses,
         List<MedicalNoticeItem> notices,
         Boolean fileRequired,
         Boolean fileRequestedNext,
@@ -56,18 +57,16 @@ public record MedicalStatusResponse(
         String verifiedByRole,
         String verificationMethod,
         Boolean coachFileAccess,
-        Boolean unseen,
         Boolean adult,
         Boolean parentAccessAllowed,
         String rejectionReason,
         Instant rejectedAt,
         String rejectedByRole,
-        Instant dateCorrectedAt,
-        String dateCorrectedByRole,
-        LocalDate originalValidUntil,
-        List<MedicalClubItem> sharedWith,
-        List<MedicalShareableClubItem> shareableClubs,
-        Boolean submissionOpen
+        List<MedicalNoticeItem> seenBy,
+        List<MedicalNoticeItem> clubsAwaitingAcceptance,
+        Boolean acceptancePending,
+        Boolean submissionOpen,
+        String verifyMethod
 ) {
     public static MedicalStatusResponse notRequired() {
         return builder().required(false).build();
@@ -75,9 +74,5 @@ public record MedicalStatusResponse(
 
     public MedicalStatusResponse withProfileId(UUID id) {
         return toBuilder().profileId(id).build();
-    }
-
-    public MedicalStatusResponse withAdminAccesses(List<MedicalAdminAccessItem> items) {
-        return toBuilder().adminAccesses(items).build();
     }
 }

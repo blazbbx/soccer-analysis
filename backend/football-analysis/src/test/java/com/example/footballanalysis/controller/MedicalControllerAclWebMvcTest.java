@@ -10,7 +10,6 @@ import com.example.footballanalysis.model.responses.ClubMedicalAgreementResponse
 import com.example.footballanalysis.model.responses.ClubMedicalNoticeResponse;
 import com.example.footballanalysis.model.responses.ClubMedicalSettingsResponse;
 import com.example.footballanalysis.model.responses.ClubMedicalStatusResponse;
-import com.example.footballanalysis.model.responses.MedicalAdminAccessResponse;
 import com.example.footballanalysis.model.responses.MedicalFileResponse;
 import com.example.footballanalysis.model.responses.MedicalStatusResponse;
 import com.example.footballanalysis.model.responses.MedicalUploadResponse;
@@ -116,20 +115,15 @@ class MedicalControllerAclWebMvcTest {
         given(medicalSettingsService.updateTeamMode(any(), any(), any())).willReturn(new TeamMedicalStatusResponse(false, "OFF", "INHERIT", List.of()));
         given(medicalSettingsService.getClubSettings(any(), any())).willReturn(new ClubMedicalSettingsResponse(clubId, "OFF", null, 3, "DATE_ONLY", null, null, null, null, null, false, List.of(), true, List.of(), false, null, null));
         given(medicalSettingsService.updateClubSettings(any(), any(), any())).willReturn(new ClubMedicalSettingsResponse(clubId, "ON", null, 3, "DATE_ONLY", null, null, null, null, null, false, List.of(), true, List.of(), false, null, null));
-        given(medicalCertificateService.adminAccess(any(), any(), any()))
-                .willReturn(new MedicalAdminAccessResponse(false, false, null, false, null, null, null, null, false, 0, 0, null, null));
         given(medicalCertificateService.verify(any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
         given(medicalCertificateService.reject(any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
-        given(medicalCertificateService.correctDate(any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
         given(medicalCertificateService.setParentAccess(any(), any())).willReturn(new MedicalUploadRightResponse(true));
         given(medicalCertificateService.submitInPerson(any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
-        given(medicalCertificateService.share(any(), any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
+        given(medicalCertificateService.acceptClub(any(), any(), any())).willReturn(MedicalStatusResponse.notRequired());
         given(medicalCertificateService.clubStatus(any(), any(), any(), any(), any(), any()))
                 .willReturn(new ClubMedicalStatusResponse(true, List.of(), List.of(), Map.of(), new PageResponse<>(List.of(), 0, 20, 0, 0)));
         given(medicalSettingsService.getNotice(any(), any())).willReturn(new ClubMedicalNoticeResponse("URL", "https://club.example/notice", null));
         given(medicalSettingsService.uploadNotice(any(), any(), any())).willReturn(new ClubMedicalSettingsResponse(clubId, "OFF", null, 3, "DATE_ONLY", null, null, null, null, null, false, List.of(), true, List.of(), false, null, null));
-        given(medicalCertificateService.clubAdminAccesses(any(), any(), any(), any()))
-                .willReturn(new PageResponse<>(List.of(), 1, 20, 0, 0));
     }
 
     @Test
@@ -189,20 +183,15 @@ class MedicalControllerAclWebMvcTest {
             mockMvc.perform(request.with(jwtWith("club_admin"))).andExpect(status().is2xxSuccessful());
         }
         mockMvc.perform(get("/api/me/medical").with(jwtWith("club_admin"))).andExpect(status().isForbidden());
-        mockMvc.perform(adminAccessesList().with(jwtWith("club_admin"))).andExpect(status().isOk());
-        mockMvc.perform(adminAccess().with(jwtWith("club_admin"))).andExpect(status().isForbidden());
-        mockMvc.perform(adminWithdrawal().with(jwtWith("club_admin"))).andExpect(status().isForbidden());
     }
 
     @Test
-    void platformAdminOnlyReachesBreakGlassAndReadsTheClubSettings() throws Exception {
-        mockMvc.perform(adminAccess().with(jwtWith("admin"))).andExpect(status().isOk());
-        mockMvc.perform(adminWithdrawal().with(jwtWith("admin"))).andExpect(status().isNoContent());
+    void platformAdminOnlyReadsTheClubSettingsAndHasNoMedicalView() throws Exception {
         mockMvc.perform(clubSettingsGet().with(jwtWith("admin"))).andExpect(status().isOk());
 
         for (MockHttpServletRequestBuilder request : List.of(
                 get("/api/player-profiles/{id}/medical", profileId), get("/api/teams/{id}/medical-status", teamId),
-                teamMode(), clubSettingsPut(), adminAccessesList())) {
+                teamMode(), clubSettingsPut())) {
             mockMvc.perform(request.with(jwtWith("admin"))).andExpect(status().isForbidden());
         }
     }
@@ -259,18 +248,12 @@ class MedicalControllerAclWebMvcTest {
     void onlyTheClubAdminAndTheCoachVerifyAndEnterInPerson() throws Exception {
         for (String role : List.of("club_admin", "coach")) {
             mockMvc.perform(verification().with(jwtWith(role))).andExpect(status().isOk());
-            mockMvc.perform(delete("/api/player-profiles/{id}/medical/verification", profileId).with(jwtWith(role)))
-                    .andExpect(status().isNoContent());
             mockMvc.perform(inPerson().with(jwtWith(role))).andExpect(status().isOk());
             mockMvc.perform(rejection().with(jwtWith(role))).andExpect(status().isOk());
-            mockMvc.perform(dateCorrection().with(jwtWith(role))).andExpect(status().isOk());
         }
         for (String role : List.of("admin", "parent", "player", "fan")) {
             mockMvc.perform(rejection().with(jwtWith(role))).andExpect(status().isForbidden());
-            mockMvc.perform(dateCorrection().with(jwtWith(role))).andExpect(status().isForbidden());
             mockMvc.perform(verification().with(jwtWith(role))).andExpect(status().isForbidden());
-            mockMvc.perform(delete("/api/player-profiles/{id}/medical/verification", profileId).with(jwtWith(role)))
-                    .andExpect(status().isForbidden());
             mockMvc.perform(inPerson().with(jwtWith(role))).andExpect(status().isForbidden());
         }
         mockMvc.perform(get("/api/clubs/{id}/medical-status", clubId).with(jwtWith("club_admin"))).andExpect(status().isOk());
@@ -280,31 +263,24 @@ class MedicalControllerAclWebMvcTest {
     }
 
     @Test
-    void onlyTheParentAndThePlayerShareTheCertificateWithAnotherClub() throws Exception {
+    void onlyTheFamilyAcceptsAClub() throws Exception {
         for (String role : List.of("parent", "player")) {
-            mockMvc.perform(share().with(jwtWith(role))).andExpect(status().isOk());
+            mockMvc.perform(clubAcceptance().with(jwtWith(role))).andExpect(status().isOk());
         }
         for (String role : List.of("admin", "club_admin", "coach", "fan")) {
-            mockMvc.perform(share().with(jwtWith(role))).andExpect(status().isForbidden());
+            mockMvc.perform(clubAcceptance().with(jwtWith(role))).andExpect(status().isForbidden());
         }
     }
 
-    private MockHttpServletRequestBuilder share() {
-        return post("/api/player-profiles/{id}/medical-certificates/{cid}/share", profileId, certificateId)
+    private MockHttpServletRequestBuilder clubAcceptance() {
+        return post("/api/player-profiles/{id}/medical/club-acceptances", profileId)
                 .contentType(APPLICATION_JSON).content("{\"clubId\":\"" + clubId + "\",\"acknowledged\":true}");
     }
 
     @Test
-    void onlyTheParentAcknowledgesAndOnlyThePlayerSetsTheParentAccess() throws Exception {
-        String seen = "{\"certificateId\":\"" + certificateId + "\"}";
-        mockMvc.perform(post("/api/player-profiles/{id}/medical/seen", profileId).contentType(APPLICATION_JSON).content(seen)
-                .with(jwtWith("parent"))).andExpect(status().isNoContent());
+    void onlyThePlayerSetsTheParentAccess() throws Exception {
         mockMvc.perform(put("/api/me/medical/parent-access").contentType(APPLICATION_JSON).content("{\"allowed\":true}")
                 .with(jwtWith("player"))).andExpect(status().isOk());
-        for (String role : List.of("admin", "club_admin", "coach", "player", "fan")) {
-            mockMvc.perform(post("/api/player-profiles/{id}/medical/seen", profileId).contentType(APPLICATION_JSON).content(seen)
-                    .with(jwtWith(role))).andExpect(status().isForbidden());
-        }
         for (String role : List.of("admin", "club_admin", "coach", "parent", "fan")) {
             mockMvc.perform(put("/api/me/medical/parent-access").contentType(APPLICATION_JSON).content("{\"allowed\":true}")
                     .with(jwtWith(role))).andExpect(status().isForbidden());
@@ -314,11 +290,6 @@ class MedicalControllerAclWebMvcTest {
     private MockHttpServletRequestBuilder rejection() {
         return post("/api/player-profiles/{id}/medical/rejection", profileId)
                 .contentType(APPLICATION_JSON).content("{\"result\":\"VERSENYEZHET\",\"validUntil\":\"2027-05-03\",\"method\":\"FILE\",\"reason\":\"ILLEGIBLE\"}");
-    }
-
-    private MockHttpServletRequestBuilder dateCorrection() {
-        return post("/api/player-profiles/{id}/medical/date-correction", profileId)
-                .contentType(APPLICATION_JSON).content("{\"result\":\"VERSENYEZHET\",\"validUntil\":\"2027-05-03\",\"method\":\"FILE\",\"correctedValidUntil\":\"2027-06-03\"}");
     }
 
     private MockHttpServletRequestBuilder verification() {
@@ -331,19 +302,37 @@ class MedicalControllerAclWebMvcTest {
                 .contentType(APPLICATION_JSON).content("{\"result\":\"ALKALMAS\",\"validUntil\":\"2027-05-03\",\"seenOriginal\":true}");
     }
 
+    /** The removed routes (docs/tervek/sportorvosi-egyszerusites.md) reach nothing, for any role. */
     @Test
-    void coachParentAndPlayerCannotUseBreakGlass() throws Exception {
-        for (String role : List.of("coach", "parent", "player")) {
-            mockMvc.perform(adminAccess().with(jwtWith(role))).andExpect(status().isForbidden());
-            mockMvc.perform(adminWithdrawal().with(jwtWith(role))).andExpect(status().isForbidden());
-            mockMvc.perform(adminAccessesList().with(jwtWith(role))).andExpect(status().isForbidden());
+    void theRemovedRoutesAreGone() throws Exception {
+        for (String role : List.of("admin", "club_admin", "coach", "parent", "player")) {
+            for (MockHttpServletRequestBuilder request : removedRoutes()) {
+                mockMvc.perform(request.with(jwtWith(role))).andExpect(status().is4xxClientError());
+            }
         }
+        verifyNoInteractions(medicalCertificateService, medicalSettingsService);
+    }
+
+    private List<MockHttpServletRequestBuilder> removedRoutes() {
+        return List.of(
+                post("/api/player-profiles/{id}/medical/admin-access", profileId)
+                        .contentType(APPLICATION_JSON).content("{\"reason\":\"The club asked for a check of the upload state.\"}"),
+                post("/api/player-profiles/{id}/medical/admin-withdrawal", profileId)
+                        .contentType(APPLICATION_JSON).content("{\"certificateId\":\"" + certificateId + "\",\"reason\":\"The club asked.\"}"),
+                get("/api/clubs/{id}/medical-admin-accesses", clubId),
+                post("/api/player-profiles/{id}/medical-certificates/{cid}/share", profileId, certificateId)
+                        .contentType(APPLICATION_JSON).content("{\"clubId\":\"" + clubId + "\",\"acknowledged\":true}"),
+                post("/api/player-profiles/{id}/medical/date-correction", profileId)
+                        .contentType(APPLICATION_JSON).content("{\"correctedValidUntil\":\"2027-06-03\"}"),
+                delete("/api/player-profiles/{id}/medical/verification", profileId),
+                post("/api/player-profiles/{id}/medical/seen", profileId)
+                        .contentType(APPLICATION_JSON).content("{\"certificateId\":\"" + certificateId + "\"}"));
     }
 
     private List<MockHttpServletRequestBuilder> allRoutes() {
         return List.of(submit(), complete(), openFile(), withdraw(), uploadRight(), teamMode(), clubSettingsGet(), clubSettingsPut(),
                 get("/api/player-profiles/{id}/medical", profileId), get("/api/me/medical"),
-                get("/api/teams/{id}/medical-status", teamId), adminAccess(), adminWithdrawal(), adminAccessesList());
+                get("/api/teams/{id}/medical-status", teamId));
     }
 
     private MockHttpServletRequestBuilder submit() {
@@ -372,21 +361,6 @@ class MedicalControllerAclWebMvcTest {
     private MockHttpServletRequestBuilder teamMode() {
         return put("/api/teams/{id}/medical-mode", teamId)
                 .contentType(APPLICATION_JSON).content("{\"mode\":\"OFF\",\"confirmDeletion\":true}");
-    }
-
-    private MockHttpServletRequestBuilder adminAccess() {
-        return post("/api/player-profiles/{id}/medical/admin-access", profileId)
-                .contentType(APPLICATION_JSON).content("{\"reason\":\"The club asked for a check of the upload state.\"}");
-    }
-
-    private MockHttpServletRequestBuilder adminWithdrawal() {
-        return post("/api/player-profiles/{id}/medical/admin-withdrawal", profileId)
-                .contentType(APPLICATION_JSON)
-                .content("{\"certificateId\":\"" + certificateId + "\",\"reason\":\"The club asked to delete this certificate.\"}");
-    }
-
-    private MockHttpServletRequestBuilder adminAccessesList() {
-        return get("/api/clubs/{id}/medical-admin-accesses", clubId);
     }
 
     private MockHttpServletRequestBuilder clubSettingsGet() {

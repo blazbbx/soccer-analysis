@@ -370,7 +370,7 @@ public class PlayerParentService {
         List<PlayerProfile> profiles = playerParentRepository.findByUser_Id(parent.getId()).stream()
                 .map(PlayerParent::getPlayerProfile)
                 .toList();
-        Map<UUID, MedicalCertificateService.ChildMedical> medical = medicalCertificateService.childSummaries(profiles, parent);
+        Map<UUID, MedicalCertificateService.ChildMedical> medical = medicalCertificateService.childSummaries(profiles);
         return profiles.stream()
                 .map(profile -> toChild(profile, medical.get(profile.getId())))
                 .toList();
@@ -379,7 +379,7 @@ public class PlayerParentService {
     private ChildResponse toChild(PlayerProfile profile, User parent) {
         Map<UUID, MedicalCertificateService.ChildMedical> medical = profile.getId() == null
                 ? Map.of()
-                : medicalCertificateService.childSummaries(List.of(profile), parent);
+                : medicalCertificateService.childSummaries(List.of(profile));
         return toChild(profile, medical.get(profile.getId()));
     }
 
@@ -411,7 +411,6 @@ public class PlayerParentService {
                 medical != null ? medical.validUntil() : null,
                 medical != null ? medical.daysRemaining() : null,
                 medical != null ? medical.verified() : null,
-                medical != null && medical.unseen(),
                 medical != null && medical.adultManaged(),
                 profile.isCanUploadMedical());
     }

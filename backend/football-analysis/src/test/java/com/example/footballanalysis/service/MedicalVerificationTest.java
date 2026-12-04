@@ -18,16 +18,14 @@ import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.MedicalInPersonRequest;
-import com.example.footballanalysis.model.requests.MedicalDateCorrectionRequest;
 import com.example.footballanalysis.model.requests.MedicalRejectionRequest;
 import com.example.footballanalysis.model.requests.MedicalVerificationRequest;
 import com.example.footballanalysis.model.requests.SubmitMedicalCertificateRequest;
 import com.example.footballanalysis.model.responses.ClubMedicalStatusItem;
 import com.example.footballanalysis.model.responses.ClubMedicalStatusResponse;
 import com.example.footballanalysis.repository.AuditEventRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.MedicalCertificateRepository;
-import com.example.footballanalysis.repository.MedicalParentSeenRepository;
+import com.example.footballanalysis.repository.MedicalClubAcceptanceRepository;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import com.example.footballanalysis.repository.TeamMembershipQuery;
 import com.example.footballanalysis.repository.TeamRepository;
@@ -79,7 +77,7 @@ class MedicalVerificationTest {
     private static final LocalDate UNTIL = LocalDate.of(2027, 5, 3);
 
     @Mock private MedicalCertificateRepository certificateRepository;
-    @Mock private MedicalAdminAccessRepository adminAccessRepository;
+    @Mock private MedicalClubAcceptanceRepository acceptanceRepository;
     @Mock private PlayerProfileRepository playerProfileRepository;
     @Mock private TeamRepository teamRepository;
     @Mock private TeamRosterRepository teamRosterRepository;
@@ -93,7 +91,6 @@ class MedicalVerificationTest {
     @Mock private MedicalCompliance compliance;
     @Mock private AuditEventService auditEventService;
     @Mock private AuditEventRepository auditEventRepository;
-    @Mock private MedicalParentSeenRepository parentSeenRepository;
     @Mock private PlatformTransactionManager transactionManager;
 
     private MedicalCertificateService service;
@@ -105,9 +102,9 @@ class MedicalVerificationTest {
 
     @BeforeEach
     void setUp() {
-        service = new MedicalCertificateService(certificateRepository, adminAccessRepository, playerProfileRepository, teamRepository,
+        service = new MedicalCertificateService(certificateRepository, playerProfileRepository, teamRepository,
                 teamRosterRepository, teamMembershipQuery, userRepository, userAccessService, medicalAccess, medicalRequirement,
-                fileStore, storageGuard, compliance, auditEventService, auditEventRepository, parentSeenRepository,
+                fileStore, storageGuard, compliance, auditEventService, auditEventRepository, acceptanceRepository,
                 Clock.fixed(NOW, ZoneId.of("Europe/Budapest")), transactionManager);
         profile = new PlayerProfile();
         profile.setId(UUID.randomUUID());
@@ -138,7 +135,7 @@ class MedicalVerificationTest {
         MedicalClubBindingStubs.wire(medicalRequirement, medicalAccess, profile.getId(), readyClub);
     }
 
-    // ---------------------------------------------------------------- reject, correct the date
+    // ---------------------------------------------------------------- reject
 
     @Test
     void aRejectedFileRowIsWithdrawnItsFileDeletedAndTheParentSeesTheReason() {
@@ -186,46 +183,20 @@ class MedicalVerificationTest {
         assertThat(row.isCurrent()).isTrue();
     }
 
+    /** A mistyped date: the verifier rejects the row, the parent submits it again (docs/tervek/sportorvosi-egyszerusites.md, D8). */
     @Test
-    void theCoachCorrectsTheDateItVerifiesTheRowAndTheParentIsTold() {
+    void aWrongDateIsRejectedAndTheParentSeesWhy() {
         MedicalCertificate row = current(false);
-        LocalDate corrected = UNTIL.plusMonths(1);
-        MedicalDateCorrectionRequest request = new MedicalDateCorrectionRequest("VERSENYEZHET", UNTIL, "ORIGINAL", corrected);
-        row.setSubmittedByUserId(parent.getId());
-        assertThat(MedicalCertificateService.isUnseen(parent.getId(), row, null, List.of())).isFalse();
 
-        var status = service.correctDate(profile.getId(), request, coach);
+        service.reject(profile.getId(), new MedicalRejectionRequest("VERSENYEZHET", UNTIL, "ORIGINAL", "WRONG_DATE"), coach);
 
-        assertThat(row.getValidUntil()).isEqualTo(corrected);
-        assertThat(row.getOriginalValidUntil()).isEqualTo(UNTIL);
-        assertThat(row.getDateCorrectedByRole()).isEqualTo(MedicalSubmitterRole.COACH);
-        assertThat(row.getVerifiedByUserId()).isEqualTo(coach.getId());
-        assertThat(row.getVerificationMethod()).isEqualTo(MedicalCertificate.VerificationMethod.ORIGINAL);
-        assertThat(status.verified()).isTrue();
-        assertThat(status.validUntil()).isEqualTo(corrected);
-        assertThat(MedicalCertificateService.isUnseen(parent.getId(), row, null, List.of())).isTrue();
-        verify(auditEventService).record(eq("MEDICAL_CERTIFICATE_DATE_CORRECTED"), eq(coach.getId()), eq("MEDICAL_CERTIFICATE"),
-                eq(row.getId().toString()), eq("profileId=" + profile.getId() + ",method=ORIGINAL"));
-    }
-
-    @Test
-    void aDateCorrectionNeedsADatedResultANewDateAndTheOpenedFile() {
-        MedicalCertificate row = current(false);
-        assertCode(() -> service.correctDate(profile.getId(), new MedicalDateCorrectionRequest("VERSENYEZHET", UNTIL, "ORIGINAL", UNTIL), coach),
-                "error.medical.date_unchanged");
-        assertCode(() -> service.correctDate(profile.getId(), new MedicalDateCorrectionRequest("VERSENYEZHET", UNTIL, "ORIGINAL", null), coach),
-                "validation.medical.valid_until");
-
-        row.setResult(MedicalResult.NEM_ALKALMAS);
-        row.setValidUntil(null);
-        assertCode(() -> service.correctDate(profile.getId(), new MedicalDateCorrectionRequest("NEM_ALKALMAS", null, "ORIGINAL", UNTIL), coach),
-                "validation.medical.valid_until_not_allowed");
-
-        current(true);
-        when(medicalRequirement.fileRequired(profile.getId())).thenReturn(true);
-        when(medicalAccess.isCoachWithFileAccess(coach, profile.getId())).thenReturn(true);
-        assertCode(() -> service.correctDate(profile.getId(), new MedicalDateCorrectionRequest("VERSENYEZHET", UNTIL, "FILE", UNTIL.plusDays(1)), coach),
-                "error.medical.file_not_opened");
+        assertThat(row.isCurrent()).isFalse();
+        assertThat(row.getRejectionReason()).isEqualTo(MedicalRejectionReason.WRONG_DATE);
+        assertThat(row.getRejectedByRole()).isEqualTo(MedicalSubmitterRole.COACH);
+        assertThat(row.getValidUntil()).isEqualTo(UNTIL);
+        when(certificateRepository.findCurrentByProfileId(profile.getId())).thenReturn(Optional.empty());
+        when(certificateRepository.findHistoryByProfileId(profile.getId())).thenReturn(List.of(row));
+        assertThat(service.getStatus(profile.getId(), parent).rejectionReason()).isEqualTo("WRONG_DATE");
     }
 
     // ---------------------------------------------------------------- verify, date-only rows
@@ -362,42 +333,6 @@ class MedicalVerificationTest {
                 "error.medical.verification_method");
         service.verify(profile.getId(), new MedicalVerificationRequest("VERSENYEZHET", UNTIL, "ORIGINAL"), coach);
         assertThat(row.getVerificationMethod()).isEqualTo(MedicalCertificate.VerificationMethod.ORIGINAL);
-    }
-
-    // ---------------------------------------------------------------- unverify
-
-    @Test
-    void aFileVerificationIsTakenBackOnlyByWhoCouldVerifyItFromTheFile() {
-        MedicalCertificate row = current(true);
-        when(medicalRequirement.fileRequired(profile.getId())).thenReturn(true);
-        row.setVerifiedAt(NOW.minusSeconds(60));
-        row.setVerifiedByRole(MedicalSubmitterRole.CLUB_ADMIN);
-        row.setVerificationMethod(MedicalCertificate.VerificationMethod.FILE);
-
-        assertThatThrownBy(() -> service.unverify(profile.getId(), coach)).isInstanceOf(ForbiddenException.class);
-        assertThat(row.isVerified()).isTrue();
-
-        when(medicalAccess.isClubAdminRequiringFile(clubAdmin, profile.getId())).thenReturn(true);
-        service.unverify(profile.getId(), clubAdmin);
-        assertThat(row.getVerifiedAt()).isNull();
-        assertThat(row.getVerifiedByRole()).isNull();
-        assertThat(row.getVerificationMethod()).isNull();
-        verify(auditEventService).record(eq("MEDICAL_CERTIFICATE_UNVERIFIED"), any(), eq("MEDICAL_CERTIFICATE"), any(), any());
-        // Taking back needs no fresh opening.
-        verify(auditEventRepository, never()).existsByActorSince(any(), any(), any(), any());
-    }
-
-    @Test
-    void anOriginalVerificationIsTakenBackByTheCoachOrTheClubAdmin() {
-        MedicalCertificate row = current(false);
-        row.setVerifiedAt(NOW.minusSeconds(60));
-        row.setVerifiedByRole(MedicalSubmitterRole.CLUB_ADMIN);
-        row.setVerificationMethod(MedicalCertificate.VerificationMethod.ORIGINAL);
-
-        service.unverify(profile.getId(), coach);
-
-        assertThat(row.isVerified()).isFalse();
-        assertThatThrownBy(() -> service.unverify(profile.getId(), parent)).isInstanceOf(ForbiddenException.class);
     }
 
     // ---------------------------------------------------------------- in person
@@ -603,10 +538,11 @@ class MedicalVerificationTest {
         when(teamRosterRepository.findProfileIdsByTeamId(dates.getId())).thenReturn(List.of(profile.getId(), second.getId()));
         when(playerProfileRepository.findAllById(anyCollection())).thenReturn(List.of(profile, second));
         MedicalCertificate row = current(true);
-        row.setClubIds(List.of(club.getId()));
         when(compliance.isClubReady(club)).thenReturn(true);
         when(certificateRepository.findCurrentByProfileIdIn(anyCollection())).thenReturn(List.of(row));
         when(medicalRequirement.fileRequiredProfileIds(anyCollection())).thenReturn(Set.of(profile.getId()));
+        // Both families accepted the club.
+        when(acceptanceRepository.findAcceptedProfileIds(eq(club.getId()), anyCollection())).thenReturn(Set.of(profile.getId(), second.getId()));
 
         var list = service.clubStatus(club.getId(), null, null, null, null, clubAdmin);
 
@@ -692,7 +628,6 @@ class MedicalVerificationTest {
         row.setAcknowledgementVersion(withFile ? MedicalCertificate.ACKNOWLEDGEMENT_FILE : MedicalCertificate.ACKNOWLEDGEMENT_DATE);
         row.setCreatedAt(NOW.minusSeconds(86_400));
         row.setCompletedAt(NOW.minusSeconds(86_000));
-        row.setClubIds(new ArrayList<>(List.of(readyClub.getId())));
         when(certificateRepository.findCurrentByProfileId(profile.getId())).thenReturn(Optional.of(row));
         return row;
     }

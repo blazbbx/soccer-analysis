@@ -83,30 +83,6 @@ class MedicalRequirementConcurrencyTest {
         assertThat(since).isNotNull();
     }
 
-    @Test
-    void aChildNoLongerRequiredKeepsTheClubsThatRequiredItUntilRequiredAgain() {
-        UUID profileId = UUID.randomUUID();
-        jdbc.update("insert into player_profiles (id, first_name, last_name, created_at) values (?, 'A', 'B', now())", profileId);
-        UUID clubId = clubWithTeamOf(profileId);
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-
-        tx.executeWithoutResult(status -> {
-            Map<UUID, Set<UUID>> before = requirement.requiringClubIdsNow(List.of(profileId));
-            jdbc.update("update clubs set medical_mode = 'OFF' where id = ?", clubId);
-            requirement.recalculate(List.of(profileId), before);
-        });
-        assertThat(lastRequiredClubs(profileId)).containsExactly(clubId);
-
-        jdbc.update("update clubs set medical_mode = 'ON' where id = ?", clubId);
-        tx.executeWithoutResult(status -> requirement.recalculate(List.of(profileId)));
-        assertThat(lastRequiredClubs(profileId)).isEmpty();
-    }
-
-    private UUID[] lastRequiredClubs(UUID profileId) {
-        return jdbc.queryForObject("select medical_last_required_club_ids from player_profiles where id = ?",
-                (rs, row) -> (UUID[]) rs.getArray(1).getArray(), profileId);
-    }
-
     /** The settings flow: flip the club, wait until the other admin flipped too, then lock and check. */
     private Set<UUID> switchOff(UUID clubId, UUID profileId, CountDownLatch bothFlipped) {
         return new TransactionTemplate(transactionManager).execute(status -> {

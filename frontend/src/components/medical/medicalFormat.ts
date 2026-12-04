@@ -17,9 +17,6 @@ export const MEDICAL_COLORS: Record<MedicalState, string> = {
   MISSING: GREY,
 };
 
-/** The blue mark of an unread state on a parent's child card, apart from the light's colours. */
-export const MEDICAL_UNSEEN_COLOR = "#3b82f6";
-
 const localeOf = (language: string) => (language.toLowerCase().startsWith("hu") ? "hu-HU" : "en-GB");
 
 /** A calendar date from the server ("2027-05-03"), read without a time zone shift. */

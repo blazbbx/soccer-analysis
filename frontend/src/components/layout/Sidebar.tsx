@@ -38,7 +38,7 @@ import { APP_COLORS } from "../../constants/colors";
 import { childClubAndTeamLabel, type ChildResponse } from "../../api/children";
 import { getMeViews, membershipCountForHat, MY_VIEWS_QUERY_KEY } from "../../api/me";
 import { HAT_RANK, ROLES, type Role } from "../../types/roles";
-import { MedicalDot, MedicalUnseenDot } from "../medical/MedicalBits";
+import { MedicalDot } from "../medical/MedicalBits";
 import { useHomeworkSummary } from "../../api/homework";
 
 const DRAWER_WIDTH = 260;
@@ -293,7 +293,6 @@ export const Sidebar = () => {
             active={location.pathname === `/children/${selectedChild.profileId}`}
             badge={selectedChild.medicalRequired ? (
               <Box component="span" sx={{ display: "inline-flex", gap: 0.5 }}>
-                {selectedChild.medicalUnseen && <MedicalUnseenDot size={12} />}
                 <MedicalDot
                   status={selectedChild.medicalStatus}
                   result={selectedChild.medicalResult}
@@ -421,7 +420,6 @@ export const Sidebar = () => {
                 primary={
                   <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
                     {name}
-                    {child.medicalRequired && child.medicalUnseen && <MedicalUnseenDot />}
                     {child.medicalRequired && (
                       <MedicalDot
                         status={child.medicalStatus}

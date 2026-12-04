@@ -140,10 +140,6 @@ public class MedicalStorageGuard {
         }
     }
 
-    public boolean isSecure() {
-        return last.secure();
-    }
-
     /** The last result, with reason codes only (bucket names, never keys or secrets). */
     public Result lastResult() {
         return last;

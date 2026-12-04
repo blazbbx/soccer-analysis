@@ -183,51 +183,6 @@ class MedicalRequirementServiceTest {
     }
 
     @Test
-    void aProfileThatStopsBeingRequiredKeepsTheClubsThatRequiredItBefore() {
-        PlayerProfile profile = profile();
-        UUID clubA = UUID.randomUUID();
-        UUID clubB = UUID.randomUUID();
-        requiringRows();
-        when(playerProfileRepository.findAllByIdForUpdate(anyCollection())).thenReturn(List.of(profile));
-
-        service().recalculate(List.of(profile.getId()), Map.of(profile.getId(), Set.of(clubA, clubB)));
-
-        assertThat(profile.getMedicalLastRequiredClubIds()).containsExactlyInAnyOrder(clubA, clubB);
-    }
-
-    @Test
-    void theLastRequiringClubsAreClearedOnceRequiredAgainAndKeptWhenNothingChanges() {
-        PlayerProfile profile = profile();
-        UUID clubA = UUID.randomUUID();
-        profile.setMedicalLastRequiredClubIds(new ArrayList<>(List.of(clubA)));
-        when(playerProfileRepository.findAllByIdForUpdate(anyCollection())).thenReturn(List.of(profile));
-
-        // Still not required and no snapshot (the file was removed, or another child's change): the clubs stay.
-        requiringRows();
-        service().recalculate(List.of(profile.getId()));
-        assertThat(profile.getMedicalLastRequiredClubIds()).containsExactly(clubA);
-
-        requiringRows(new Object[]{profile.getId(), 3, UUID.randomUUID(), null, null});
-        service().recalculate(List.of(profile.getId()));
-        assertThat(profile.getMedicalLastRequiredClubIds()).isEmpty();
-    }
-
-    @Test
-    void requiringClubIdsNowGroupsTheClubsOfEachProfile() {
-        UUID first = UUID.randomUUID();
-        UUID second = UUID.randomUUID();
-        UUID clubA = UUID.randomUUID();
-        UUID clubB = UUID.randomUUID();
-        requiringRows(new Object[]{first, 3, clubA, null, null}, new Object[]{first, 5, clubB, null, null}, new Object[]{second, null, null, null, null});
-
-        Map<UUID, Set<UUID>> clubs = service().requiringClubIdsNow(List.of(first, second));
-
-        assertThat(clubs.get(first)).containsExactlyInAnyOrder(clubA, clubB);
-        // An ON team without a club makes the profile required, but there is no club to show a row to.
-        assertThat(clubs.get(second)).isEmpty();
-    }
-
-    @Test
     void theEvidenceInheritsFromTheClubAndTheTeamOverrides() {
         Club dates = club(MedicalMode.ON, 3);
         Club files = club(MedicalMode.ON, 3);
@@ -256,15 +211,12 @@ class MedicalRequirementServiceTest {
 
         // The requirement, and with it the cleanup, does not depend on readiness.
         assertThat(service().isRequired(profileId)).isTrue();
-        assertThat(service().requiringClubs(profileId)).containsExactly(ready, notReady);
         assertThat(service().readyRequiringClubs(profileId)).containsExactly(ready);
         assertThat(service().readyRequiringClubIds(profileId)).containsExactly(ready.getId());
         assertThat(service().fileRequired(profileId)).isTrue();
         assertThat(service().fileRequiredFor(profileId, Set.of(ready.getId()))).isFalse();
         assertThat(service().fileRequiredFor(profileId, Set.of(ready.getId(), notReady.getId()))).isTrue();
         assertThat(service().fileRequiredFor(profileId, Set.of())).isFalse();
-        assertThat(service().asksForFile(profileId, notReady.getId())).isTrue();
-        assertThat(service().asksForFile(profileId, ready.getId())).isFalse();
     }
 
     @Test

@@ -184,17 +184,12 @@ idp:
       roles: [parent]
     # Sport medical. Longer paths first. The service checks the parent row, the club and team switch,
     # and the child's upload right. Coaches only read dates; fans are on none of these routes.
-    # The platform admin has no medical view: it reads only through admin-access, with a reason, and the
-    # club's settings are written only by the club's own admins (docs/sportorvosi-jogszeruseg.md).
+    # The platform admin has no medical view (only its own child's, as a parent), and the club's settings are written
+    # only by the club's own admins (docs/tervek/sportorvosi-egyszerusites.md).
     # The coach uploads only where the file is asked for; the service checks that.
     - path: /api/player-profiles/*/medical-certificates/*/complete
       method: POST
       roles: [admin, club_admin, coach, parent, player]
-    # Sharing the current certificate with one more club: only the family side (parent, adult player, child with the
-    # upload right), never a club; the service checks that.
-    - path: /api/player-profiles/*/medical-certificates/*/share
-      method: POST
-      roles: [parent, player]
     # The coach reaches the file only where its club allows it; the service checks that.
     - path: /api/player-profiles/*/medical-certificates/*/file
       method: GET
@@ -205,32 +200,20 @@ idp:
     - path: /api/player-profiles/*/medical-certificates
       method: POST
       roles: [admin, club_admin, coach, parent, player]
-    - path: /api/player-profiles/*/medical/admin-access
-      method: POST
-      roles: [admin]
-    - path: /api/player-profiles/*/medical/admin-withdrawal
-      method: POST
-      roles: [admin]
     # Verification and in-person entry: the club admin and the coach. The parent, the player and the platform admin not.
     - path: /api/player-profiles/*/medical/verification
       method: POST
       roles: [club_admin, coach]
-    - path: /api/player-profiles/*/medical/verification
-      method: DELETE
-      roles: [club_admin, coach]
     - path: /api/player-profiles/*/medical/rejection
-      method: POST
-      roles: [club_admin, coach]
-    - path: /api/player-profiles/*/medical/date-correction
       method: POST
       roles: [club_admin, coach]
     - path: /api/player-profiles/*/medical/in-person
       method: POST
       roles: [club_admin, coach]
-    # The parent's unread mark; only the parent of the profile, checked by the service.
-    - path: /api/player-profiles/*/medical/seen
+    # The family accepts one more club's notice: the parent, the adult player or the child with the upload right.
+    - path: /api/player-profiles/*/medical/club-acceptances
       method: POST
-      roles: [parent]
+      roles: [parent, player]
     - path: /api/player-profiles/*/medical
       method: GET
       roles: [club_admin, coach, parent, player]
@@ -268,9 +251,6 @@ idp:
       roles: [admin, club_admin]
     - path: /api/clubs/*/medical-settings
       method: PUT
-      roles: [club_admin]
-    - path: /api/clubs/*/medical-admin-accesses
-      method: GET
       roles: [club_admin]
     - path: /api/clubs/*/medical-status
       method: GET

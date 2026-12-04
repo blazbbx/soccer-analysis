@@ -24,8 +24,6 @@ export interface ChildResponse {
   medicalValidUntil?: string;
   medicalDaysRemaining?: number;
   medicalVerified?: boolean;
-  /** Someone else entered the current sport medical data, or a break-glass access is new, and this parent has not looked yet. */
-  medicalUnseen?: boolean;
   /** An adult child manages the data and has not let the parents see it. */
   medicalAdultManaged?: boolean;
   canUploadMedical?: boolean;

@@ -1083,7 +1083,7 @@ class TeamServiceTest {
         InOrder order = inOrder(teamEventService, teamRosterRepository);
         order.verify(teamEventService).releaseSeatsForRosterRemoval(profileId, teamId, null);
         order.verify(teamRosterRepository).deleteById(new TeamRosterId(profileId, teamId));
-        verify(medicalRequirementService).recalculate(eq(List.of(profileId)), any());
+        verify(medicalRequirementService).recalculate(eq(List.of(profileId)));
         verify(playerProfileRepository, never()).delete(any());
         verify(extraHatService, never()).revokeHat(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }

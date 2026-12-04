@@ -17,14 +17,15 @@ import { problemDetail } from "./medicalFormat";
  * The coach's sport medical actions on a roster card. The narrow state is read when the menu opens: it tells whether
  * the child needs a file and whether the club lets this coach open it. "Személyesen láttam, beírom" comes first in
  * both modes: once the paper reached the club, the date is enough. Date-only: also "Ellenőriztem" from the original
- * paper. File mode: also the upload, and with the club's file access "Ellenőriztem" from the file and "Megnyitás".
+ * paper. File mode: also the upload, and with the club's file access "Ellenőriztem" from the file and "Megnyitás";
+ * a certificate that came without a file is still verified from the paper.
  */
 export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name: string }) => {
   const { t } = useTranslation();
   const { showError } = useSnackbar();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [dialog, setDialog] = useState<"verify" | "in-person" | "upload" | null>(null);
-  const { data } = useQuery({
+  const { data, error } = useQuery({
     queryKey: medicalQueryKey(profileId),
     queryFn: () => getMedicalStatus(profileId),
     enabled: Boolean(anchor) || dialog !== null,
@@ -35,9 +36,11 @@ export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name
   const hasRow = Boolean(data?.status) && data?.status !== "MISSING";
   const positive = data?.result === "VERSENYEZHET" || data?.result === "ALKALMAS";
   const canOpen = fileMode && Boolean(data?.coachFileAccess) && Boolean(data?.hasFile) && Boolean(data?.certificateId);
-  const canVerify = Boolean(data?.required) && hasRow && !data?.verified && positive && (!fileMode || canOpen);
-  // While the coach's club cannot collect, the server refuses the entry, so it is not offered.
-  const closed = data?.submissionOpen === false;
+  // The server says how this certificate is verified: a date-only one from the paper even where the club asks for a file.
+  const verifyMethod = data?.verifyMethod ?? (fileMode ? "FILE" : "ORIGINAL");
+  const canVerify = Boolean(data?.required) && hasRow && !data?.verified && positive && (verifyMethod === "ORIGINAL" || canOpen);
+  // While the coach's club cannot collect, it sees nothing of the child (403), and the entry is not offered.
+  const closed = data?.submissionOpen === false || (Boolean(error) && problemDetail(error).status === 403);
   const canEnter = Boolean(data?.required) && !closed;
   const canUpload = canEnter && fileMode;
   const nothing = data && !closed && !canOpen && !canVerify && !canEnter;
@@ -61,7 +64,7 @@ export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name
         </IconButton>
       </Tooltip>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
-        {!data && <MenuItem disabled>{t("common.loading")}</MenuItem>}
+        {!data && !error && <MenuItem disabled>{t("common.loading")}</MenuItem>}
         {canEnter && (
           <MenuItem onClick={() => { setAnchor(null); setDialog("in-person"); }}>
             <ListItemIcon><EditNoteIcon fontSize="small" /></ListItemIcon>
@@ -87,6 +90,7 @@ export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name
           </MenuItem>
         )}
         {closed && <MenuItem disabled>{t("medical.coach.not-ready")}</MenuItem>}
+        {data?.acceptancePending && <MenuItem disabled>{t("medical.acceptance.pending-coach")}</MenuItem>}
         {nothing && <MenuItem disabled>{t("medical.coach.nothing")}</MenuItem>}
       </Menu>
       {dialog === "verify" && data && (
@@ -97,7 +101,7 @@ export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name
           certificateId={data.certificateId}
           result={data.result}
           validUntil={data.validUntil}
-          method={fileMode ? "FILE" : "ORIGINAL"}
+          method={verifyMethod}
           onClose={() => setDialog(null)}
         />
       )}

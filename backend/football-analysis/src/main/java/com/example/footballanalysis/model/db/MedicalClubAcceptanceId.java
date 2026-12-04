@@ -17,11 +17,11 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode
-public class MedicalParentSeenId implements Serializable {
+public class MedicalClubAcceptanceId implements Serializable {
 
     @Column(name = "player_profile_id")
     private UUID playerProfileId;
 
-    @Column(name = "parent_user_id")
-    private UUID parentUserId;
+    @Column(name = "club_id")
+    private UUID clubId;
 }

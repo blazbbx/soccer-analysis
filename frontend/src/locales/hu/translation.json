@@ -937,7 +937,7 @@
     "ack": {
       "coach-file": "A játékos vagy a szülő adta át nekem a papírt. A kitakart másolatot a klub jogszabályi kötelezettsége alapján töltöm fel; a szülő a gyerek profilján látja, hogy én adtam meg.",
       "date": "Egészségügyi adatot adok meg: a gyerek sportorvosi vizsgálatának eredményét és dátumát. A(z) {{club}} jogszabályi kötelezettség alapján kezeli ({{law}}). Az eredményt és a dátumot a szülő, a klub vezetője és az edző látja. A részleteket a klub adatkezelési tájékoztatója írja le.",
-      "file": "Egészségügyi adatot töltök fel: a gyerek kitakart sportorvosi igazolását, az eredménnyel és a dátummal. A(z) {{club}} jogszabályi kötelezettség alapján kezeli ({{law}}). A fájlt a szülő és annak a klubnak a vezetője nyithatja meg, ahol a másolatot kérik; ha a gyerek saját fiókja megkapja a feltöltés jogát, ő is; ha a klub engedélyezi, a csapat edzője is. Az eredményt és a lejáratot az edző mindig látja. Az üzemeltető csak indokolt esetben, naplózva, a klub számára láthatóan fér hozzá. A részleteket a klub adatkezelési tájékoztatója írja le.",
+      "file": "Egészségügyi adatot töltök fel: a gyerek kitakart sportorvosi igazolását, az eredménnyel és a dátummal. A(z) {{club}} jogszabályi kötelezettség alapján kezeli ({{law}}). A fájlt a szülő és annak a klubnak a vezetője nyithatja meg, ahol a másolatot kérik; ha a gyerek saját fiókja megkapja a feltöltés jogát, ő is; ha a klub engedélyezi, a csapat edzője is. Az eredményt és a lejáratot az edző mindig látja. Az üzemeltető nem fér hozzá. A részleteket a klub adatkezelési tájékoztatója írja le.",
       "in-person": "Személyesen láttam {{name}} eredeti sportorvosi igazolását. Az eredmény: {{result}}{{until}}. Az adatot a klub jogszabályi kötelezettség alapján kezeli; a szülő a gyerek profilján látja, hogy én adtam meg.",
       "player-date": "A sportorvosi papírod eredményét és dátumát adod meg. A klubodnak ezt a törvény miatt tudnia kell. Az eredményt és a dátumot {{parents}}a klub vezetője és az edződ látja. Ha kérdésed van, kérdezd {{parentsAsk}}a klubot.",
       "player-file": "A sportorvosi papírod eredményét és dátumát és a kitakart papírt adod meg. A klubodnak ezt a törvény miatt tudnia kell. Az eredményt és a dátumot {{parents}}a klub vezetője és az edződ látja; a papírt {{parents}}a klub vezetője, és ha a klub engedélyezi, az edződ. Ha kérdésed van, kérdezd {{parentsAsk}}a klubot.",
@@ -1027,9 +1027,6 @@
       "IDEIGLENESEN_ELTILTVA": "Ideiglenesen eltiltva",
       "VEGLEGESEN_ELTILTVA": "Véglegesen eltiltva"
     },
-    "unseen": {
-      "tooltip": "Új sportorvosi adat: más adta meg vagy nézte meg. Nyisd meg a gyerek profilját."
-    },
     "data-rule": {
       "title": "Mit lehet tárolni?",
       "intro": "A rendelet 9. § (1) bekezdése szerint a sportorvosi engedélyt papíron vagy digitálisan kell nyilvántartani. A kötelező adattartalmat az 1. melléklet határozza meg. Többek között:",
@@ -1077,18 +1074,22 @@
       "confirm": "A TAJ-számot, a lakcímet, az anyja nevét, a fényképet és az orvosi megjegyzést kitakartam. A gyerek neve, az eredmény (versenyezhet, alkalmas, nem alkalmas vagy eltiltva), az érvényesség, illetve az eltiltás vége és az orvos pecsétje olvasható.",
       "sample-alt": "Minta a kitakarásra, kitalált adatokkal"
     },
-    "share": {
-      "recipients": "Az igazolást ezek a klubok kapják: {{clubs}}",
-      "seen-by": "Látja: {{clubs}}",
-      "seen-by-none": "Most egyik klub sem látja.",
-      "not-seen": "A(z) {{club}} még nem látja.",
-      "button": "Megosztás",
-      "title": "Megosztás: {{club}}",
-      "body": "A(z) {{club}} is megkapja a mostani igazolást: az eredményt, a dátumot és az ellenőrzést. Nem kell újra feltölteni.",
+    "seen-by": {
+      "recipients": "Az igazolást ezek a klubok látják: {{clubs}}",
+      "list": "Látja: {{clubs}}",
+      "none": "Most egyik klub sem látja."
+    },
+    "acceptance": {
+      "awaiting": "A(z) {{club}} is kéri az igazolást, de még nem látja.",
+      "awaiting-hint": "Olvasd el a klub adatkezelési tájékoztatóját, és fogadd el. Újra feltölteni nem kell: a klub a mostani igazolást fogja látni.",
+      "button": "Elfogadom",
+      "title": "Elfogadás: {{club}}",
+      "body": "A(z) {{club}} ezután látja a mostani igazolást: az eredményt, a dátumot és az ellenőrzést. Nem kell újra leadni.",
       "law": "Jogszabályhely: {{law}}",
-      "confirm": "Elolvastam a(z) {{club}} adatkezelési tájékoztatóját, és megosztom vele az igazolást.",
-      "needs-file": "Ehhez a klubhoz kitakart másolat kell, ehhez az igazoláshoz pedig nincs fájl. Adj le új igazolást a fájllal.",
-      "done": "Az igazolást megosztottad: {{club}}."
+      "confirm": "Elolvastam a(z) {{club}} adatkezelési tájékoztatóját, és elfogadom, hogy lássa a gyerek sportorvosi igazolását.",
+      "done": "Elfogadva: {{club}}.",
+      "pending-club": "A család még nem fogadta el a klub adatkezelési tájékoztatóját, ezért az igazolást nem látjátok. Ha még nincs igazolás, személyesen rögzíthetitek; egyébként kérd meg a szülőt, hogy a gyerek profilján fogadja el a klubot.",
+      "pending-coach": "A család még nem fogadta el a klubot"
     },
     "notice": {
       "link": "Adatkezelési tájékoztató",
@@ -1165,17 +1166,13 @@
       "file-problem": "A fájllal van baj",
       "paper-problem": "A papírral van baj",
       "back": "Vissza az ellenőrzéshez",
-      "date-label": "Dátum a papíron",
-      "date-confirm": "A papíron ez a dátum szerepel. A javítással az igazolás ellenőrzött lesz, és a szülő látja a módosítást.",
-      "date-confirm-button": "Dátum javítása és ellenőrzés",
-      "date-saved": "Dátum javítva, az igazolás ellenőrzött.",
-      "date-corrected-notice": "A dátumot a papír alapján javították ({{role}}, {{date}}). Eredetileg megadott dátum: {{original}}.",
       "reason-label": "Mi a probléma?",
       "reason": {
         "ILLEGIBLE": "Nem olvasható",
         "NOT_REDACTED": "Nincs rendesen kitakarva",
         "WRONG_PERSON": "Nem ennek a játékosnak az igazolása",
         "RESULT_MISMATCH": "Az eredmény nem egyezik",
+        "WRONG_DATE": "Rossz a dátum, add le újra a papíron szereplő dátummal",
         "OTHER": "Egyéb, keresd a klubot"
       },
       "reject-warning-file": "A feltöltött fájl azonnal törlődik, és a szülő látja az okot. Újat kell leadnia.",
@@ -1223,39 +1220,6 @@
       "saved": "A szülői hozzáférés mentve.",
       "parent-sentence": "A sportorvosi adatot nagykorú gyermeked maga kezeli."
     },
-    "admin": {
-      "button": "Technikai adatok megtekintése indoklással",
-      "title": "Sportorvosi technikai adatok",
-      "warning": "A klub látni fogja ezt a hozzáférést és az indoklást. Az indoklásba ne írj egészségügyi adatot. Eredményt, érvényességet és fájlt innen nem látsz.",
-      "reason": "Indoklás",
-      "reason-hint": "{{min}}–{{max}} karakter. Például: a klub kérésére, hibakeresés, törlési kérés.",
-      "look": "Megtekintés",
-      "facts": {
-        "yes": "igen",
-        "no": "nem",
-        "required": "Kötelező",
-        "file-required": "Fájlt kér a klub",
-        "current": "Van aktuális igazolás",
-        "evidence": "Bizonyíték típusa",
-        "has-file": "Van fájl",
-        "content-type": "Fájltípus",
-        "size": "Méret (bájt)",
-        "submitted-at": "Leadás ideje",
-        "verified": "Ellenőrzött",
-        "history-count": "Előzménysorok",
-        "pending-count": "Befejezetlen feltöltések",
-        "not-required-since": "Nem kötelező ekkortól",
-        "file-not-required-since": "Fájl nem kell ekkortól"
-      },
-      "withdraw": "Visszavonás indoklással",
-      "withdraw-reason": "A visszavonás indoklása",
-      "withdraw-confirm": "Visszavonom",
-      "shown-title": "Az üzemeltető hozzáférései",
-      "action": {
-        "READ": "technikai adat",
-        "WITHDRAWN": "visszavonás"
-      }
-    },
     "club": {
       "children-title": "Gyerekek",
       "upload": "Igazolás feltöltése",
@@ -1276,9 +1240,6 @@
         "RESULT_MISSING": "Eredmény nincs megadva",
         "MISSING": "Nincs leadva"
       },
-      "accesses-title": "Üzemeltetői hozzáférések",
-      "accesses-empty": "Az üzemeltető még nem fért hozzá a klub gyerekeinek sportorvosi adatához.",
-      "unknown-admin": "Törölt admin",
       "admin-no-list": "Platform adminként a gyerekek listáját nem látod; egy gyerek adatához a profilján, indoklással férsz hozzá."
     }
   },
@@ -1351,6 +1312,7 @@
       "remove": "Törlés",
       "preview": "Előnézet",
       "save-draft": "Mentés vázlatként",
+      "blocks-locked": "A közzétett lecke blokkjai nem módosíthatók. Ha változtatnál rajtuk, készíts másolatot a lecke menüjéből.",
       "publish-now": "Kiadás most",
       "save": "Mentés",
       "cancel": "Mégse",
@@ -1444,8 +1406,6 @@
       "general-answer": "Általános válasz",
       "submit": "Beadás",
       "submit-confirm": "Biztosan beadod? Utána már nem módosíthatod.",
-      "stale": "Az edző közben módosította a leckét. Töltsd be az újat: a megadott válaszaid megmaradnak.",
-      "load-new": "Betöltöm az újat",
       "read-only": "A mezők csak olvashatók.",
       "mark-time": "Időpont jelölése",
       "marked": "Jelölve: {{time}}",

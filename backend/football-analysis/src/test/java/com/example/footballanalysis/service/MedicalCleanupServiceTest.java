@@ -1,7 +1,6 @@
 package com.example.footballanalysis.service;
 
 import java.time.LocalDateTime;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.ClubRepository;
 import com.example.footballanalysis.repository.AuditEventRepository;
 import static org.mockito.ArgumentMatchers.eq;
@@ -46,7 +45,6 @@ class MedicalCleanupServiceTest {
     @Mock private MedicalFileStore fileStore;
     @Mock private AuditEventService auditEventService;
     @Mock private AuditEventRepository auditEventRepository;
-    @Mock private MedicalAdminAccessRepository adminAccessRepository;
     @Mock private ClubRepository clubRepository;
     @Mock private PlatformTransactionManager transactionManager;
 
@@ -198,17 +196,14 @@ class MedicalCleanupServiceTest {
     }
 
     @Test
-    void medicalAuditRowsAndBreakGlassRowsGoAfterTheConfiguredRetention() {
+    void medicalAuditRowsGoAfterTheConfiguredRetention() {
         when(auditEventRepository.deleteMedicalBefore(any())).thenReturn(4);
-        when(adminAccessRepository.deleteCreatedBefore(any())).thenReturn(2);
 
         MedicalCleanupService.Result result = service.run();
 
         Instant cutoff = Instant.parse("2023-10-22T01:30:00Z");
         verify(auditEventRepository).deleteMedicalBefore(LocalDateTime.ofInstant(cutoff, ZoneId.systemDefault()));
-        verify(adminAccessRepository).deleteCreatedBefore(cutoff);
         assertThat(result.auditDeleted()).isEqualTo(4);
-        assertThat(result.adminAccessesDeleted()).isEqualTo(2);
     }
 
     @Test
@@ -219,7 +214,6 @@ class MedicalCleanupServiceTest {
 
         Instant cutoff = Instant.parse("2021-10-22T01:30:00Z");
         verify(auditEventRepository).deleteMedicalBefore(LocalDateTime.ofInstant(cutoff, ZoneId.systemDefault()));
-        verify(adminAccessRepository).deleteCreatedBefore(cutoff);
         // A longer configured value wins over a shorter club value.
         when(clubRepository.findMaxMedicalHistoryRetentionYears()).thenReturn(1);
         assertThat(service(4).effectiveAuditRetentionYears()).isEqualTo(4);
@@ -227,7 +221,7 @@ class MedicalCleanupServiceTest {
 
     private MedicalCleanupService service(int auditRetentionYears) {
         return new MedicalCleanupService(playerProfileRepository, certificateRepository, medicalRequirement, fileStore,
-                auditEventService, auditEventRepository, adminAccessRepository, clubRepository, auditRetentionYears,
+                auditEventService, auditEventRepository, clubRepository, auditRetentionYears,
                 Clock.fixed(NOW, ZoneId.of("Europe/Budapest")), transactionManager);
     }
 

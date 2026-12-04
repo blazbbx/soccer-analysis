@@ -8,27 +8,21 @@ import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.db.Club;
-import com.example.footballanalysis.model.db.MedicalAdminAccess;
 import com.example.footballanalysis.model.db.MedicalCertificate;
 import com.example.footballanalysis.model.db.MedicalResult;
 import com.example.footballanalysis.model.db.MedicalSubmitterRole;
 import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.UserRole;
-import com.example.footballanalysis.model.requests.MedicalAdminAccessRequest;
-import com.example.footballanalysis.model.requests.MedicalAdminWithdrawalRequest;
 import com.example.footballanalysis.model.requests.SetMedicalUploadRightRequest;
 import com.example.footballanalysis.model.requests.SubmitMedicalCertificateRequest;
-import com.example.footballanalysis.model.responses.MedicalAdminAccessItem;
-import com.example.footballanalysis.model.responses.MedicalAdminAccessResponse;
 import com.example.footballanalysis.model.responses.MedicalNoticeItem;
 import com.example.footballanalysis.model.responses.MedicalStatusResponse;
 import com.example.footballanalysis.model.responses.PageResponse;
 import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.repository.AuditEventRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.MedicalCertificateRepository;
-import com.example.footballanalysis.repository.MedicalParentSeenRepository;
+import com.example.footballanalysis.repository.MedicalClubAcceptanceRepository;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import com.example.footballanalysis.repository.TeamMembershipQuery;
 import com.example.footballanalysis.repository.TeamRepository;
@@ -80,10 +74,9 @@ class MedicalCertificateServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-10-22T10:00:00Z");
     private static final ZoneId BUDAPEST = ZoneId.of("Europe/Budapest");
-    private static final String REASON = "The club asked for a check of the expiry date.";
 
     @Mock private MedicalCertificateRepository certificateRepository;
-    @Mock private MedicalAdminAccessRepository adminAccessRepository;
+    @Mock private MedicalClubAcceptanceRepository acceptanceRepository;
     @Mock private PlayerProfileRepository playerProfileRepository;
     @Mock private TeamRepository teamRepository;
     @Mock private TeamRosterRepository teamRosterRepository;
@@ -97,7 +90,6 @@ class MedicalCertificateServiceTest {
     @Mock private MedicalCompliance compliance;
     @Mock private AuditEventService auditEventService;
     @Mock private AuditEventRepository auditEventRepository;
-    @Mock private MedicalParentSeenRepository parentSeenRepository;
     @Mock private PlatformTransactionManager transactionManager;
 
     private MedicalCertificateService service;
@@ -107,9 +99,9 @@ class MedicalCertificateServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new MedicalCertificateService(certificateRepository, adminAccessRepository, playerProfileRepository, teamRepository,
+        service = new MedicalCertificateService(certificateRepository, playerProfileRepository, teamRepository,
                 teamRosterRepository, teamMembershipQuery, userRepository, userAccessService, medicalAccess,
-                medicalRequirement, fileStore, storageGuard, compliance, auditEventService, auditEventRepository, parentSeenRepository, Clock.fixed(NOW, BUDAPEST), transactionManager);
+                medicalRequirement, fileStore, storageGuard, compliance, auditEventService, auditEventRepository, acceptanceRepository, Clock.fixed(NOW, BUDAPEST), transactionManager);
         profile = new PlayerProfile();
         profile.setId(UUID.randomUUID());
         parent = TestHats.user(UserRole.PARENT);
@@ -473,7 +465,6 @@ class MedicalCertificateServiceTest {
         verify(fileStore, never()).uploadUrl(anyString(), anyString(), anyLong());
         verify(auditEventService).record(eq("MEDICAL_CERTIFICATE_SUBMITTED"), any(), eq("MEDICAL_CERTIFICATE"),
                 eq(row.getId().toString()), eq("profileId=" + profile.getId() + ",evidence=DATE_ONLY,notices=" + readyClub.getId() + ":0"));
-        assertThat(row.getClubIds()).containsExactly(readyClub.getId());
     }
 
     @Test
@@ -871,61 +862,6 @@ class MedicalCertificateServiceTest {
     }
 
     @Test
-    void breakGlassNeedsAReasonOfTwentyToFiveHundredCharacters() {
-        User operator = operator();
-        when(userAccessService.isAdmin(operator)).thenReturn(true);
-
-        assertCode(() -> service.adminAccess(profile.getId(), new MedicalAdminAccessRequest("too short"), operator),
-                "error.medical.admin_reason");
-        assertCode(() -> service.adminAccess(profile.getId(), new MedicalAdminAccessRequest("x".repeat(501)), operator),
-                "error.medical.admin_reason");
-        assertCode(() -> service.adminAccess(profile.getId(), null, operator), "error.medical.admin_reason");
-        verify(adminAccessRepository, never()).save(any());
-    }
-
-    @Test
-    void breakGlassIsOnlyForThePlatformAdmin() {
-        assertCode(() -> service.adminAccess(profile.getId(), new MedicalAdminAccessRequest(REASON), parent),
-                "error.auth.forbidden");
-        assertCode(() -> service.adminWithdraw(profile.getId(), new MedicalAdminWithdrawalRequest(UUID.randomUUID(), REASON), parent),
-                "error.auth.forbidden");
-    }
-
-    @Test
-    void thePlatformAdminGetsTechnicalFactsOnlyAndWritesAReadRow() {
-        User operator = operator();
-        when(userAccessService.isAdmin(operator)).thenReturn(true);
-        profile.setFirstName("Bence");
-        profile.setLastName("Kiss");
-        UUID clubA = UUID.randomUUID();
-        when(medicalRequirement.requiringClubIds(profile.getId())).thenReturn(Set.of(clubA));
-        MedicalCertificate certificate = current(LocalDate.of(2027, 5, 3));
-        when(certificateRepository.findCurrentByProfileId(profile.getId())).thenReturn(Optional.of(certificate));
-        when(adminAccessRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-
-        MedicalAdminAccessResponse response = service.adminAccess(profile.getId(), new MedicalAdminAccessRequest("  " + REASON + "  "), operator);
-
-        assertThat(response.certificateId()).isEqualTo(certificate.getId());
-        assertThat(response.hasFile()).isTrue();
-        assertThat(response.evidence()).isEqualTo("FILE");
-        assertThat(response.contentType()).isEqualTo("image/jpeg");
-        assertThat(response.sizeBytes()).isEqualTo(1000L);
-        assertThat(response.submittedAt()).isEqualTo(certificate.getCompletedAt());
-        // The result, the validity and the file never leave here, whatever the JSON looks like.
-        assertThat(response.toString()).doesNotContain("VERSENYEZHET").doesNotContain("2027-05-03").doesNotContain(certificate.getObjectKey());
-        verify(fileStore, never()).downloadUrl(any(), any());
-        MedicalAdminAccess row = savedAccess();
-        assertThat(row.getAction()).isEqualTo(MedicalAdminAccess.Action.READ);
-        assertThat(row.getReason()).isEqualTo(REASON);
-        assertThat(row.getPlayerName()).isEqualTo("Kiss Bence");
-        assertThat(row.getClubIds()).containsExactly(clubA);
-        assertThat(row.getCertificateId()).isEqualTo(certificate.getId());
-        assertThat(row.getAdminUserId()).isEqualTo(operator.getId());
-        verify(auditEventService).record(eq("MEDICAL_STATUS_READ_BY_ADMIN"), eq(operator.getId()), eq("MEDICAL_CERTIFICATE"),
-                eq(certificate.getId().toString()), argThat(details -> !details.contains(REASON)));
-    }
-
-    @Test
     void aPlatformAdminWithAClubAdminRowDoesNotReachTheTeamSummary() {
         User operator = operator();
         Club club = new Club();
@@ -941,99 +877,14 @@ class MedicalCertificateServiceTest {
     }
 
     @Test
-    void inTheGracePeriodTheRowGoesToTheClubsThatLastRequiredTheCertificate() {
+    void thePlatformAdminHasNoMedicalViewOfAnotherChild() {
         User operator = operator();
-        when(userAccessService.isAdmin(operator)).thenReturn(true);
-        UUID lastClub = UUID.randomUUID();
-        profile.setMedicalLastRequiredClubIds(new ArrayList<>(List.of(lastClub)));
-        when(medicalRequirement.isRequired(profile.getId())).thenReturn(false);
-        when(medicalRequirement.requiringClubIds(profile.getId())).thenReturn(Set.of());
+        when(medicalAccess.isAdmin(operator)).thenReturn(true);
+        when(medicalAccess.managerRole(operator, profile.getId())).thenReturn(Optional.empty());
         when(certificateRepository.findCurrentByProfileId(profile.getId())).thenReturn(Optional.of(current(LocalDate.of(2027, 5, 3))));
-        when(adminAccessRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MedicalAdminAccessResponse response = service.adminAccess(profile.getId(), new MedicalAdminAccessRequest(REASON), operator);
-
-        assertThat(response.required()).isFalse();
-        assertThat(response.notRequiredSince()).isEqualTo(profile.getMedicalNotRequiredSince());
-        assertThat(savedAccess().getClubIds()).containsExactly(lastClub);
-    }
-
-    @Test
-    void theAdminWithdrawalWithdrawsLikeTheParentAndWritesAWithdrawnRow() {
-        User operator = operator();
-        when(userAccessService.isAdmin(operator)).thenReturn(true);
-        MedicalCertificate certificate = current(LocalDate.of(2027, 5, 3));
-        String key = certificate.getObjectKey();
-        when(certificateRepository.findById(certificate.getId())).thenReturn(Optional.of(certificate));
-        when(adminAccessRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-
-        service.adminWithdraw(profile.getId(), new MedicalAdminWithdrawalRequest(certificate.getId(), REASON), operator);
-
-        assertThat(certificate.getWithdrawnAt()).isEqualTo(NOW);
-        assertThat(certificate.getObjectKey()).isNull();
-        verify(fileStore).deleteAfterCommit(key, certificate.getId());
-        MedicalAdminAccess row = savedAccess();
-        assertThat(row.getAction()).isEqualTo(MedicalAdminAccess.Action.WITHDRAWN);
-        assertThat(row.getCertificateId()).isEqualTo(certificate.getId());
-        verify(auditEventService).record(eq("MEDICAL_CERTIFICATE_WITHDRAWN_BY_ADMIN"), any(), any(), any(), any());
-
-        assertCode(() -> service.adminWithdraw(profile.getId(), new MedicalAdminWithdrawalRequest(certificate.getId(), "short"), operator),
-                "error.medical.admin_reason");
-    }
-
-    @Test
-    void theParentSeesTheAccessesNoClubSeesAndOthersDoNot() {
-        MedicalAdminAccess row = new MedicalAdminAccess();
-        row.setId(UUID.randomUUID());
-        row.setAction(MedicalAdminAccess.Action.READ);
-        row.setReason(REASON);
-        row.setCreatedAt(NOW);
-        row.setPlayerName("Kiss Bence");
-        when(adminAccessRepository.findWithoutClubByProfileId(profile.getId())).thenReturn(List.of(row));
-        when(medicalAccess.isParent(parent, profile.getId())).thenReturn(true);
-
-        MedicalStatusResponse forParent = service.getStatus(profile.getId(), parent);
-
-        assertThat(forParent.adminAccesses()).hasSize(1);
-        assertThat(forParent.adminAccesses().get(0).reason()).isEqualTo(REASON);
-        assertThat(forParent.adminAccesses().get(0).action()).isEqualTo("READ");
-        assertThat(forParent.adminAccesses().get(0).playerName()).isNull();
-
-        User coach = TestHats.user(UserRole.PARENT);
-        coach.setId(UUID.randomUUID());
-        when(medicalAccess.managerRole(coach, profile.getId())).thenReturn(Optional.empty());
-        when(medicalAccess.isCoachRequiringProfile(coach, profile.getId())).thenReturn(true);
-        assertThat(service.getStatus(profile.getId(), coach).adminAccesses()).isNull();
-    }
-
-    @Test
-    void theClubListIsForTheClubsOwnAdminsAndKeepsTheChildsNameAfterTheProfileIsGone() {
-        UUID clubId = UUID.randomUUID();
-        User operator = operator();
-        operator.setFirstName("Olga");
-        operator.setLastName("Üzem");
-        MedicalAdminAccess row = new MedicalAdminAccess();
-        row.setId(UUID.randomUUID());
-        row.setPlayerProfileId(UUID.randomUUID());
-        row.setPlayerName("Kiss Bence");
-        row.setAdminUserId(operator.getId());
-        row.setAction(MedicalAdminAccess.Action.WITHDRAWN);
-        row.setReason(REASON);
-        row.setCreatedAt(NOW);
-        when(adminAccessRepository.findByClubId(eq(clubId), any())).thenReturn(new PageImpl<>(List.of(row), PageRequest.of(0, 20), 1));
-        when(userRepository.findAllById(anyCollection())).thenReturn(List.of(operator));
-
-        PageResponse<MedicalAdminAccessItem> page = service.clubAdminAccesses(clubId, null, null, parent);
-
-        verify(userAccessService).requireOwnClubAdmin(parent, clubId);
-        assertThat(page.total()).isEqualTo(1);
-        assertThat(page.items().get(0).playerName()).isEqualTo("Kiss Bence");
-        assertThat(page.items().get(0).adminLastName()).isEqualTo("Üzem");
-        assertThat(page.items().get(0).action()).isEqualTo("WITHDRAWN");
-
-        doThrow(new ForbiddenException("error.auth.forbidden", new Object[0], "Only the club's own admins can do this."))
-                .when(userAccessService).requireOwnClubAdmin(operator, clubId);
-        assertCode(() -> service.clubAdminAccesses(clubId, null, null, operator), "error.auth.forbidden");
+        assertCode(() -> service.getStatus(profile.getId(), operator), "error.auth.forbidden");
+        verify(fileStore, never()).downloadUrl(any(), any());
     }
 
     private User operator() {
@@ -1041,12 +892,6 @@ class MedicalCertificateServiceTest {
         operator.setId(UUID.randomUUID());
         TestHats.grant(operator, UserRole.ADMIN);
         return operator;
-    }
-
-    private MedicalAdminAccess savedAccess() {
-        ArgumentCaptor<MedicalAdminAccess> captor = ArgumentCaptor.forClass(MedicalAdminAccess.class);
-        verify(adminAccessRepository).save(captor.capture());
-        return captor.getValue();
     }
 
     // ---------------------------------------------------------------- upload right
@@ -1090,7 +935,6 @@ class MedicalCertificateServiceTest {
         row.setAcknowledgementVersion(MedicalCertificate.ACKNOWLEDGEMENT_FILE);
         row.setSubmittedByRole(MedicalSubmitterRole.PARENT);
         row.setCreatedAt(createdAt);
-        row.setClubIds(new ArrayList<>(List.of(readyClub.getId())));
         return row;
     }
 

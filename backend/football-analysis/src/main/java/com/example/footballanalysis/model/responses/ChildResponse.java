@@ -19,7 +19,6 @@ public record ChildResponse(
         LocalDate medicalValidUntil,
         Integer medicalDaysRemaining,
         Boolean medicalVerified,
-        boolean medicalUnseen,
         boolean medicalAdultManaged,
         boolean canUploadMedical
 ) {}

@@ -9,13 +9,9 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -130,25 +126,6 @@ public class MedicalCertificate {
     @Enumerated(EnumType.STRING)
     @Column(name = "rejection_reason", length = 24)
     private MedicalRejectionReason rejectionReason;
-
-    /** Set when a verifier corrected {@code validUntil} from the paper; {@code originalValidUntil} is what was entered first. */
-    @Column(name = "date_corrected_at")
-    private Instant dateCorrectedAt;
-
-    @Column(name = "date_corrected_by_user_id")
-    private UUID dateCorrectedByUserId;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "date_corrected_by_role", length = 20)
-    private MedicalSubmitterRole dateCorrectedByRole;
-
-    @Column(name = "original_valid_until")
-    private LocalDate originalValidUntil;
-
-
-    @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "club_ids", nullable = false, columnDefinition = "uuid[]")
-    private List<UUID> clubIds = new ArrayList<>();
 
     public boolean isPending() {
         return completedAt == null && supersededAt == null && withdrawnAt == null;

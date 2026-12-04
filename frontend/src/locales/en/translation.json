@@ -942,7 +942,7 @@
     "ack": {
       "coach-file": "The player or the parent gave me the paper. I upload the redacted copy under the club's legal obligation; the parent sees on the child's profile that I submitted it.",
       "date": "I am entering health data: the result and the date of the child's sport medical examination. {{club}} handles it under a legal obligation ({{law}}). The parent, the club's management and the coach see the result and the date. The club's privacy notice gives the details.",
-      "file": "I am uploading health data: the child's redacted sport medical certificate, with the result and the date. {{club}} handles it under a legal obligation ({{law}}). The parent and the management of the club that asks for the copy can open the file; the child's own account too if it gets the upload right; and the team's coach if the club allows it. The coach always sees the result and the expiry. The operator reaches it only with a reason, logged and visible to the club. The club's privacy notice gives the details.",
+      "file": "I am uploading health data: the child's redacted sport medical certificate, with the result and the date. {{club}} handles it under a legal obligation ({{law}}). The parent and the management of the club that asks for the copy can open the file; the child's own account too if it gets the upload right; and the team's coach if the club allows it. The coach always sees the result and the expiry. The operator has no access to it. The club's privacy notice gives the details.",
       "in-person": "I saw {{name}}'s original sport medical certificate in person. Result: {{result}}{{until}}. The club handles the data under a legal obligation; the parent sees on the child's profile that I entered it.",
       "player-date": "You are entering the result and the date of your sport medical paper. Your club must know it by law. {{parents}}the club's management and your coach see the result and the date. If you have a question, ask {{parentsAsk}}the club.",
       "player-file": "You are entering the result and the date of your sport medical paper, and the redacted paper. Your club must know it by law. {{parents}}the club's management and your coach see the result and the date; {{parents}}the club's management, and your coach if the club allows it, see the paper. If you have a question, ask {{parentsAsk}}the club.",
@@ -1031,9 +1031,6 @@
       "IDEIGLENESEN_ELTILTVA": "Temporarily suspended",
       "VEGLEGESEN_ELTILTVA": "Permanently banned"
     },
-    "unseen": {
-      "tooltip": "New sport medical data someone else entered or looked at. Open the child's profile."
-    },
     "data-rule": {
       "title": "What may be stored?",
       "intro": "Under section 9 (1) of the decree, the sport medical licence must be recorded on paper or digitally. Annex 1 sets the required content. Among others:",
@@ -1081,18 +1078,22 @@
       "confirm": "I covered the TAJ number, the address, the mother's name, the photo and the medical notes. The child's name, the result (fit to compete, fit to train, not fit or suspended), the validity or the end of the suspension and the doctor's stamp are readable.",
       "sample-alt": "Redaction sample with made-up data"
     },
-    "share": {
-      "recipients": "These clubs receive the certificate: {{clubs}}",
-      "seen-by": "Seen by: {{clubs}}",
-      "seen-by-none": "No club sees it right now.",
-      "not-seen": "{{club}} does not see it yet.",
-      "button": "Share",
-      "title": "Share with {{club}}",
-      "body": "{{club}} also receives the current certificate: the result, the date and the verification. Nothing is uploaded again.",
+    "seen-by": {
+      "recipients": "These clubs see the certificate: {{clubs}}",
+      "list": "Seen by: {{clubs}}",
+      "none": "No club sees it right now."
+    },
+    "acceptance": {
+      "awaiting": "{{club}} also asks for the certificate but does not see it yet.",
+      "awaiting-hint": "Read the club's privacy notice and accept it. No need to upload again: the club will see the current certificate.",
+      "button": "Accept",
+      "title": "Accept {{club}}",
+      "body": "From now on {{club}} sees the current certificate: the result, the date and the verification. Nothing is submitted again.",
       "law": "Legal basis: {{law}}",
-      "confirm": "I have read the privacy notice of {{club}} and I share the certificate with it.",
-      "needs-file": "This club asks for the redacted copy, and this certificate has none. Submit a new certificate with the file.",
-      "done": "Certificate shared with {{club}}."
+      "confirm": "I have read the privacy notice of {{club}} and I accept that it sees the child's sport medical certificate.",
+      "done": "Accepted: {{club}}.",
+      "pending-club": "The family has not accepted the club's privacy notice yet, so you do not see the certificate. If there is none yet, you can enter it in person; otherwise ask the parent to accept the club on the child's profile.",
+      "pending-coach": "The family has not accepted the club yet"
     },
     "notice": {
       "link": "Privacy notice",
@@ -1169,17 +1170,13 @@
       "file-problem": "The file has a problem",
       "paper-problem": "The paper has a problem",
       "back": "Back to verification",
-      "date-label": "Date on the paper",
-      "date-confirm": "This is the date on the paper. The correction verifies the certificate, and the parent sees the change.",
-      "date-confirm-button": "Correct the date and verify",
-      "date-saved": "Date corrected, the certificate is verified.",
-      "date-corrected-notice": "The date was corrected from the paper ({{role}}, {{date}}). Date entered first: {{original}}.",
       "reason-label": "What is the problem?",
       "reason": {
         "ILLEGIBLE": "Not legible",
         "NOT_REDACTED": "Not redacted properly",
         "WRONG_PERSON": "Not this player's certificate",
         "RESULT_MISMATCH": "The result does not match",
+        "WRONG_DATE": "Wrong date, submit it again with the date on the paper",
         "OTHER": "Other, contact the club"
       },
       "reject-warning-file": "The uploaded file is deleted at once, and the parent sees the reason. A new one must be submitted.",
@@ -1227,39 +1224,6 @@
       "saved": "Parent access saved.",
       "parent-sentence": "Your adult child manages the sport medical data."
     },
-    "admin": {
-      "button": "View technical data with a reason",
-      "title": "Sport medical technical data",
-      "warning": "The club will see this access and the reason. Do not put health data in the reason. The result, the validity and the file are not shown here.",
-      "reason": "Reason",
-      "reason-hint": "{{min}}–{{max}} characters. For example: on the club's request, troubleshooting, a deletion request.",
-      "look": "View",
-      "facts": {
-        "yes": "yes",
-        "no": "no",
-        "required": "Required",
-        "file-required": "The club asks for a file",
-        "current": "Has a current certificate",
-        "evidence": "Evidence type",
-        "has-file": "Has a file",
-        "content-type": "File type",
-        "size": "Size (bytes)",
-        "submitted-at": "Submitted at",
-        "verified": "Verified",
-        "history-count": "History rows",
-        "pending-count": "Unfinished uploads",
-        "not-required-since": "Not required since",
-        "file-not-required-since": "File not needed since"
-      },
-      "withdraw": "Withdraw with a reason",
-      "withdraw-reason": "Reason for the withdrawal",
-      "withdraw-confirm": "Withdraw",
-      "shown-title": "The operator's accesses",
-      "action": {
-        "READ": "technical data",
-        "WITHDRAWN": "withdrawn"
-      }
-    },
     "club": {
       "children-title": "Children",
       "upload": "Upload certificate",
@@ -1280,9 +1244,6 @@
         "RESULT_MISSING": "No result",
         "MISSING": "Not submitted"
       },
-      "accesses-title": "Operator accesses",
-      "accesses-empty": "The operator has not accessed the sport medical data of the club's children.",
-      "unknown-admin": "Deleted admin",
       "admin-no-list": "As platform admin you do not see the list of children; reach one child's data on the profile, with a reason."
     }
   },
@@ -1355,6 +1316,7 @@
       "remove": "Remove",
       "preview": "Preview",
       "save-draft": "Save as draft",
+      "blocks-locked": "The blocks of a published homework cannot change. To change them, make a copy from the homework's menu.",
       "publish-now": "Publish now",
       "save": "Save",
       "cancel": "Cancel",
@@ -1448,8 +1410,6 @@
       "general-answer": "General answer",
       "submit": "Hand in",
       "submit-confirm": "Hand it in? You cannot change it afterwards.",
-      "stale": "The coach changed the homework meanwhile. Load the new version: the answers you gave stay.",
-      "load-new": "Load the new one",
       "read-only": "These fields are read-only.",
       "mark-time": "Mark this moment",
       "marked": "Marked: {{time}}",
