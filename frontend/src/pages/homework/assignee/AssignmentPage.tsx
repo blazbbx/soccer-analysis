@@ -10,11 +10,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import {
   assignmentKey,
   formatHomeworkDate,
-  getAssignment,
   HOMEWORK_KEY,
   homeworkErrorMessage,
-  homeworkErrorCode,
-  STALE_WRITE,
   homeworkErrorStatus,
   isGoneError,
   markAssignmentViewed,
@@ -105,7 +102,6 @@ export const AssignmentPage = () => {
   // Nothing is stored before the hand-in: what is typed lives only here until the button sends it.
   const [responseText, setResponseText] = useState("");
   const [answers, setAnswers] = useState<HomeworkAnswer[]>([]);
-  const [stale, setStale] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const dirty = useRef(false);
 
@@ -113,7 +109,6 @@ export const AssignmentPage = () => {
     setResponseText(assignment.responseText ?? "");
     setAnswers(assignment.answers);
     dirty.current = false;
-    setStale(false);
   }, []);
 
   const loadedId = data?.id;
@@ -141,22 +136,10 @@ export const AssignmentPage = () => {
   }, [recipientView, loadedId]);
   const players = useRef(new Map<string, ClipPlayerHandle>());
 
-  /** The coach changed the homework: the new questions come in, and the answers to the ones still there stay. */
-  const loadNew = async () => {
-    if (!assignmentId) return;
-    const fresh = await queryClient.fetchQuery({
-      queryKey: assignmentKey(assignmentId),
-      queryFn: ({ signal }) => getAssignment(assignmentId, signal),
-    });
-    const questionIds = new Set(fresh.items.filter((item) => item.type === "QUESTION").map((item) => item.id));
-    setAnswers((current) => current.filter((answer) => questionIds.has(answer.itemId)));
-    setStale(false);
-  };
-
   const submit = useMutation({
     mutationFn: async () => {
       if (!assignmentId || !data) throw new Error("no assignment");
-      return submitAssignment(assignmentId, { responseText: responseText || null, answers, expectedUpdatedAt: data.homeworkUpdatedAt });
+      return submitAssignment(assignmentId, { responseText: responseText || null, answers });
     },
     onSuccess: (saved) => {
       setConfirming(false);
@@ -166,10 +149,7 @@ export const AssignmentPage = () => {
     },
     onError: (failure) => {
       setConfirming(false);
-      if (homeworkErrorCode(failure) === STALE_WRITE) {
-        // The questions changed: the banner offers to load them.
-        setStale(true);
-      } else if (homeworkErrorStatus(failure) === 409 && assignmentId) {
+      if (homeworkErrorStatus(failure) === 409 && assignmentId) {
         // Handed in from elsewhere, closed, or no longer on the team: the fresh state decides what may still be done.
         void queryClient.invalidateQueries({ queryKey: assignmentKey(assignmentId) });
       }
@@ -240,14 +220,6 @@ export const AssignmentPage = () => {
           {!writable && data.status !== "COMPLETED" && data.status !== "SUBMITTED" && (
             <Alert severity="info">{t(notSubmitted ? "homework.assignment.not-submitted" : "homework.assignment.read-only")}</Alert>
           )}
-          {stale && (
-            <Alert
-              severity="warning"
-              action={<Button color="inherit" size="small" onClick={() => void loadNew()}>{t("homework.assignment.load-new")}</Button>}
-            >
-              {t("homework.assignment.stale")}
-            </Alert>
-          )}
 
           <Section sx={{ flexGrow: 1 }}>
             {data.description && <Typography sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{data.description}</Typography>}
@@ -307,7 +279,7 @@ export const AssignmentPage = () => {
                 <Divider />
                 <Stack direction="row" spacing={2} sx={{ alignItems: "center", justifyContent: "space-between" }}>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>{t("homework.assignment.saved-on-submit")}</Typography>
-                  <Button variant="contained" disabled={submit.isPending || stale} onClick={() => setConfirming(true)}>
+                  <Button variant="contained" disabled={submit.isPending} onClick={() => setConfirming(true)}>
                     {t("homework.assignment.submit")}
                   </Button>
                 </Stack>

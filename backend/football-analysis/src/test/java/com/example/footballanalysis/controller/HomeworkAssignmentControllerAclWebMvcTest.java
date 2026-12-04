@@ -134,7 +134,7 @@ class HomeworkAssignmentControllerAclWebMvcTest {
         verify(answers).markViewed(id, parent);
         mockMvc.perform(post("/api/homework-assignments/{id}/submit", id).contentType(APPLICATION_JSON).content("{}").with(jwtWith("parent")))
                 .andExpect(status().isOk());
-        verify(answers).submit(id, new SubmitAssignmentRequest(null, null, null), parent);
+        verify(answers).submit(id, new SubmitAssignmentRequest(null, null), parent);
         // The answer comes with the hand-in, so the body is required.
         mockMvc.perform(post("/api/homework-assignments/{id}/submit", id).with(jwtWith("parent"))).andExpect(status().isBadRequest());
     }

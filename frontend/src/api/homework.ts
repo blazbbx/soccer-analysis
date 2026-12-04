@@ -84,7 +84,8 @@ export interface UpsertHomeworkBody {
   description?: string | null;
   dueAt?: string | null;
   allowLate: boolean;
-  items: HomeworkItemBody[];
+  /** A draft's whole block list; left out for a published homework, whose blocks cannot change. */
+  items?: HomeworkItemBody[] | null;
   entireRoster: boolean;
   playerProfileIds?: string[] | null;
   expectedUpdatedAt?: string | null;
@@ -154,8 +155,6 @@ export interface Assignment {
   title: string;
   description?: string | null;
   homeworkStatus: HomeworkStatus;
-  /** Sent back with the hand-in: a changed homework refuses it with a 409, and the page reloads. */
-  homeworkUpdatedAt: string;
   playerProfileId: string;
   firstName?: string | null;
   lastName?: string | null;
@@ -261,10 +260,10 @@ export const getAssignment = (assignmentId: string, signal?: AbortSignal) =>
   customInstance<Assignment>(assignmentBase(assignmentId), { method: "GET", signal });
 export const markAssignmentViewed = (assignmentId: string) =>
   customInstance<void>(`${assignmentBase(assignmentId)}/view`, { method: "POST" });
-/** The whole answer at once. {@code expectedUpdatedAt} is the homework's update time the page was loaded with. */
+/** The whole answer at once: a published homework's questions never change, so no version goes along. */
 export const submitAssignment = (
   assignmentId: string,
-  body: { responseText?: string | null; answers: HomeworkAnswer[]; expectedUpdatedAt: string },
+  body: { responseText?: string | null; answers: HomeworkAnswer[] },
 ) =>
   customInstance<Assignment>(`${assignmentBase(assignmentId)}/submit`, { method: "POST", ...json(body) });
 export const reviewAssignment = (
@@ -314,12 +313,6 @@ export const homeworkErrorMessage = (error: unknown, fallback: string) => {
 };
 
 export const homeworkErrorStatus = (error: unknown) => (error as AxiosError | undefined)?.response?.status;
-
-/** The backend's message code, such as "error.homework.stale_write": one status can mean several things. */
-export const homeworkErrorCode = (error: unknown) =>
-  (error as AxiosError<{ code?: string }> | undefined)?.response?.data?.code;
-
-export const STALE_WRITE = "error.homework.stale_write";
 
 /** The target of a stale link: gone, or the right to it was lost. */
 export const isGoneError = (error: unknown) => {

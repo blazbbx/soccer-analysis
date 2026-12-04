@@ -45,7 +45,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -207,7 +206,7 @@ class HomeworkServiceTest {
     }
 
     @Test
-    void thePutReordersUpdatesInsertsAndDeletes() {
+    void aDraftSaveReplacesTheBlocksInTheGivenOrder() {
         HomeworkDetailResponse draft = service.create(teamId, upsert(List.of(text("a"), text("b"), text("c"))), coach);
         List<HomeworkItemResponse> items = draft.items();
         List<HomeworkItemRequest> next = List.of(
@@ -218,8 +217,9 @@ class HomeworkServiceTest {
         HomeworkDetailResponse saved = service.update(teamId, draft.id(), upsertFor(draft, next), coach);
 
         assertThat(saved.items()).extracting(HomeworkItemResponse::body).containsExactly("c2", "new", "a");
-        assertThat(saved.items().get(0).id()).isEqualTo(items.get(2).id());
-        assertThat(saved.items().get(2).id()).isEqualTo(items.get(0).id());
+        assertThat(saved.items()).extracting(HomeworkItemResponse::position).containsExactly(0, 1, 2);
+        // Nobody answered the draft, so its blocks are simply created again.
+        assertThat(saved.items()).extracting(HomeworkItemResponse::id).doesNotContainAnyElementsOf(items.stream().map(HomeworkItemResponse::id).toList());
         assertThat(jdbc.queryForObject("select count(*) from homework_items where homework_id = ?", Integer.class, draft.id())).isEqualTo(3);
     }
 
@@ -355,16 +355,6 @@ class HomeworkServiceTest {
         }
     }
 
-    @Test
-    void aClipItemAddedAfterPublishingMustBeReadyToo() {
-        HomeworkDetailResponse published = published(List.of(text("x")));
-        List<HomeworkItemRequest> items = new ArrayList<>(echo(published.items()));
-        items.add(clipItem(clip(coach, "PENDING_UPLOAD")));
-
-        assertCode(() -> service.update(teamId, published.id(), upsertFor(published, items), coach),
-                BadRequestException.class, "error.homework.clip_not_ready");
-    }
-
     // Lifecycle
 
     @Test
@@ -416,59 +406,40 @@ class HomeworkServiceTest {
     // Editing after publishing
 
     @Test
-    void afterAHandInTheAnswerMeaningIsLockedButTheRestStaysEditable() {
-        UUID clipId = clip(coach, "COMPLETED");
-        UUID otherClip = clip(coach, "COMPLETED");
-        HomeworkDetailResponse published = published(List.of(
-                text("t"),
-                new HomeworkItemRequest(null, "c1", HomeworkItemType.CLIP, "cap", clipId, 5, null, null, null, null, null, null),
-                choice(HomeworkQuestionKind.SINGLE_CHOICE, List.of("A", "B"), List.of(0))));
-        UUID assignment = recipientService.listAssignments(teamId, published.id(), coach).get(0).id();
-        setAssignment(assignment, "SUBMITTED", 1);
-        HomeworkItemResponse textItem = published.items().get(0);
-        HomeworkItemResponse clipItem = published.items().get(1);
-        HomeworkItemResponse questionItem = published.items().get(2);
+    void aPublishedHomeworksBlocksCannotChangeButItsDetailsCan() {
+        HomeworkDetailResponse published = published(List.of(text("t"), question("Miért?", null)));
 
-        assertLocked(published, List.of(edit(textItem, "t"), edit(clipItem, "cap")));
-        assertLocked(published, List.of(edit(textItem, "t"), edit(clipItem, "cap"), withQuestion(questionItem, "Más?", List.of("A", "B"), List.of(0), true)));
-        assertLocked(published, List.of(edit(textItem, "t"), edit(clipItem, "cap"), withQuestion(questionItem, questionItem.body(), List.of("A", "B"), List.of(1), true)));
-        assertLocked(published, List.of(edit(textItem, "t"), edit(clipItem, "cap"), withQuestion(questionItem, questionItem.body(), List.of("A", "C"), List.of(0), true)));
-        assertLocked(published, List.of(edit(textItem, "t"), edit(clipItem, "cap"), withQuestion(questionItem, questionItem.body(), List.of("A", "B"), List.of(0), false)));
-        assertLocked(published, List.of(edit(textItem, "t"), withClip(clipItem, otherClip, 5), edit(questionItem, questionItem.body())));
-        assertLocked(published, List.of(edit(textItem, "t"), withClip(clipItem, clipId, 6), edit(questionItem, questionItem.body())));
+        // Not even the same list may come along: a published homework's save carries no blocks.
+        assertCode(() -> service.update(teamId, published.id(), upsertFor(published, echo(published.items())), coach),
+                ConflictException.class, "error.homework.items_locked");
+        assertCode(() -> service.update(teamId, published.id(), upsertFor(published, List.of()), coach),
+                ConflictException.class, "error.homework.items_locked");
+        assertCode(() -> service.update(teamId, published.id(), new UpsertHomeworkRequest("T", null, NOW.minusDays(1), null, null, false, null, published.updatedAt()), coach),
+                BadRequestException.class, "error.homework.due_before_publish");
 
-        List<HomeworkItemRequest> allowed = new ArrayList<>(List.of(
-                edit(questionItem, questionItem.body()),
-                edit(clipItem, "new caption"),
-                edit(textItem, "new text"),
-                text("added")));
-        allowed.add(question("Új kötelező?", null));
         HomeworkDetailResponse saved = service.update(teamId, published.id(), new UpsertHomeworkRequest(
-                "New title", "New description", NOW.plusDays(3), false, allowed, false, null, published.updatedAt()), coach);
+                "New title", "New description", NOW.plusDays(3), false, null, false, null, published.updatedAt()), coach);
 
         assertThat(saved.title()).isEqualTo("New title");
         assertThat(saved.description()).isEqualTo("New description");
         assertThat(saved.dueAt()).isEqualTo(NOW.plusDays(3));
         assertThat(saved.allowLate()).isFalse();
-        assertThat(saved.items()).extracting(HomeworkItemResponse::body)
-                .containsExactly(questionItem.body(), "new caption", "new text", "added", "Új kötelező?");
+        assertThat(saved.items()).extracting(HomeworkItemResponse::id).containsExactlyElementsOf(
+                published.items().stream().map(HomeworkItemResponse::id).toList());
     }
 
     @Test
-    void aPublishedHomeworkKeepsAnItemAndADeadlineAfterItsPublishTime() {
-        HomeworkDetailResponse published = published(List.of(text("x")));
-
-        assertCode(() -> service.update(teamId, published.id(), upsertFor(published, List.of()), coach),
-                BadRequestException.class, "validation.homework.items");
-        assertCode(() -> service.update(teamId, published.id(), new UpsertHomeworkRequest("T", null, NOW.minusDays(1), null, echo(published.items()), false, null, published.updatedAt()), coach),
-                BadRequestException.class, "error.homework.due_before_publish");
+    void aDraftSaveNeedsItsBlockList() {
+        HomeworkDetailResponse draft = service.create(teamId, upsert(List.of(text("x"))), coach);
+        assertCode(() -> service.create(teamId, upsert(null), coach), BadRequestException.class, "validation.homework.items");
+        assertCode(() -> service.update(teamId, draft.id(), upsertFor(draft, null), coach), BadRequestException.class, "validation.homework.items");
     }
 
     @Test
     void aStaleOrMissingUpdateTimeIsRejected() {
         HomeworkDetailResponse draft = service.create(teamId, upsert(List.of(text("x"))), coach);
         clock.set(NOW.plusMinutes(1));
-        // A real change moves the version; a save without changes would keep it.
+        // Every save moves the version.
         HomeworkDetailResponse saved = service.update(teamId, draft.id(), new UpsertHomeworkRequest(
                 "Új cím", null, null, null, echo(draft.items()), false, null, draft.updatedAt()), coach);
         assertThat(saved.updatedAt()).isEqualTo(NOW.plusMinutes(1));
@@ -602,10 +573,18 @@ class HomeworkServiceTest {
     @Test
     void aDraftWhoseClipWasDeletedCannotGoOut() {
         UUID clipId = clip(coach, "COMPLETED");
-        HomeworkDetailResponse draft = service.create(teamId, upsert(List.of(clipItem(clipId))), coach);
+        HomeworkDetailResponse created = service.create(teamId, upsert(List.of(clipItem(clipId))), coach);
         jdbc.update("delete from clips where id = ?", clipId);
+        HomeworkDetailResponse draft = service.get(teamId, created.id(), coach);
 
-        assertCode(() -> service.publish(teamId, draft.id(), publishTo(draft, anna), coach), BadRequestException.class, "error.homework.clip_missing");
+        // The block without its clip may still be saved, so the coach does not lose the rest of the draft.
+        HomeworkDetailResponse saved = service.update(teamId, draft.id(), upsertFor(draft, echo(draft.items())), coach);
+        assertThat(saved.items()).hasSize(1);
+        assertThat(saved.items().get(0).clipId()).isNull();
+        // A new clip block needs its clip.
+        assertInvalidItem(clipItem(null));
+
+        assertCode(() -> service.publish(teamId, saved.id(), publishTo(saved, anna), coach), BadRequestException.class, "error.homework.clip_missing");
     }
 
     // Lists
@@ -764,14 +743,6 @@ class HomeworkServiceTest {
                 item.options(), item.correctOptions(), item.required(), item.refItemId(), null);
     }
 
-    private static HomeworkItemRequest withQuestion(HomeworkItemResponse item, String body, List<String> options, List<Integer> correct, boolean required) {
-        return new HomeworkItemRequest(item.id(), null, item.type(), body, null, null, item.questionKind(), options, correct, required, null, null);
-    }
-
-    private static HomeworkItemRequest withClip(HomeworkItemResponse item, UUID clipId, Integer focusMs) {
-        return new HomeworkItemRequest(item.id(), null, item.type(), item.body(), clipId, focusMs, null, null, null, null, null, null);
-    }
-
     private static List<HomeworkItemRequest> echo(List<HomeworkItemResponse> items) {
         return items.stream().map(item -> edit(item, item.body())).toList();
     }
@@ -870,10 +841,6 @@ class HomeworkServiceTest {
 
     private void assertInvalidItem(HomeworkItemRequest item) {
         assertCode(() -> service.create(teamId, upsert(List.of(item)), coach), BadRequestException.class, "error.homework.invalid_item");
-    }
-
-    private void assertLocked(HomeworkDetailResponse current, List<HomeworkItemRequest> items) {
-        assertCode(() -> service.update(teamId, current.id(), upsertFor(current, items), coach), ConflictException.class, "error.homework.items_locked");
     }
 
     private static void assertCode(ThrowingCallable call, Class<? extends Throwable> type, String code) {

@@ -1,14 +1,12 @@
 package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.exception.BadRequestException;
-import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.db.Clip;
 import com.example.footballanalysis.model.db.Homework;
 import com.example.footballanalysis.model.db.HomeworkItem;
 import com.example.footballanalysis.model.db.HomeworkItemType;
 import com.example.footballanalysis.model.db.HomeworkQuestionKind;
-import com.example.footballanalysis.model.db.HomeworkStatus;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.requests.HomeworkItemRequest;
 import com.example.footballanalysis.repository.ClipRepository;
@@ -22,13 +20,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 import static com.example.footballanalysis.service.HomeworkGuard.blankToNull;
 
-/** The blocks of a homework: keeping them in line with the editor, checking their clips, and copying them. */
+/** The blocks of a homework: saving a draft's list, checking their clips, and copying them. */
 @Service
 @RequiredArgsConstructor
 public class HomeworkContent {
@@ -59,83 +56,52 @@ public class HomeworkContent {
     }
 
     /**
-     * Makes the stored items match the request, which is the whole list in its order. The list comes in two rounds,
-     * because a TIMESTAMP question may point to a clip item later in the same request.
-     *
-     * @return whether anything changed
+     * Replaces the items of a draft with the request, which is the whole list in its order. Nobody has answered a draft,
+     * so nothing points to the old items, and they simply go. A saved item comes back with its id and a new one with a
+     * clientKey: both only name the item within this request. The list comes in two rounds, because a TIMESTAMP question
+     * may point to a clip item later in the same request.
      */
-    public boolean sync(Homework homework, List<HomeworkItemRequest> requests, List<HomeworkItem> stored, boolean locked, User actor) {
+    public void replace(Homework homework, List<HomeworkItemRequest> requests, List<HomeworkItem> stored, User actor) {
         Map<UUID, HomeworkItem> storedById = new HashMap<>();
         stored.forEach(item -> storedById.put(item.getId(), item));
-        Map<UUID, HomeworkItem> keptById = new HashMap<>();
-        Map<String, HomeworkItem> newByClientKey = new HashMap<>();
-        List<HomeworkItem> inOrder = new ArrayList<>();
-        boolean changed = false;
+        itemRepository.deleteAll(stored);
 
+        Map<String, HomeworkItem> byKey = new HashMap<>();
+        List<HomeworkItem> created = new ArrayList<>();
         for (int index = 0; index < requests.size(); index++) {
             HomeworkItemRequest request = requests.get(index);
-            ItemFields fields = ItemFields.of(request);
-            HomeworkItem item;
+            HomeworkItem old = null;
             if (request.id() != null) {
-                item = storedById.get(request.id());
-                if (item == null || keptById.put(request.id(), item) != null || item.getType() != request.type()) {
-                    throw invalidItem("The item does not belong to this homework, or it changed its type.");
-                }
-                if (fields.type() == HomeworkItemType.CLIP && request.clipId() == null && item.getClip() != null) {
-                    throw invalidItem("A clip item needs its clip.");
-                }
-            } else {
-                if (fields.type() == HomeworkItemType.CLIP && request.clipId() == null) {
-                    throw invalidItem("A new clip item needs a clip.");
-                }
-                item = new HomeworkItem();
-                item.setHomework(homework);
-                item.setType(fields.type());
-                if (request.clientKey() != null && newByClientKey.containsKey(request.clientKey())) {
-                    throw invalidItem("Two new items have the same key.");
+                old = storedById.get(request.id());
+                if (old == null) {
+                    throw invalidItem("The item does not belong to this homework.");
                 }
             }
-            boolean isNew = request.id() == null;
-            boolean clipChanged = !Objects.equals(clipIdOf(item), request.clipId()) && fields.type() == HomeworkItemType.CLIP;
-            if (!isNew && locked && (fields.differsInLockedField(item) || clipChanged)) {
-                throw itemsLocked();
-            }
-            if (clipChanged) {
-                item.setClip(requireUsableClip(request.clipId(), homework, actor));
-            }
-            changed |= isNew || clipChanged || index != item.getPosition() || fields.differs(item);
-            fields.applyTo(item);
+            ItemFields fields = ItemFields.of(request);
+            HomeworkItem item = new HomeworkItem();
+            item.setHomework(homework);
+            item.setType(fields.type());
             item.setPosition(index);
-            if (isNew) {
-                itemRepository.save(item);
-                if (request.clientKey() != null) {
-                    newByClientKey.put(request.clientKey(), item);
+            fields.applyTo(item);
+            if (fields.type() == HomeworkItemType.CLIP) {
+                if (request.clipId() != null) {
+                    item.setClip(requireUsableClip(request.clipId(), homework, actor));
+                } else if (!lostItsClip(old)) {
+                    // Only a saved clip item whose clip was deleted may stay without one; the publish refuses it.
+                    throw invalidItem("A clip item needs a clip.");
                 }
             }
-            inOrder.add(item);
+            String key = request.id() != null ? request.id().toString() : request.clientKey();
+            if (key != null && byKey.put(key, item) != null) {
+                throw invalidItem("Two items have the same key.");
+            }
+            itemRepository.save(item);
+            created.add(item);
         }
 
         for (int index = 0; index < requests.size(); index++) {
-            HomeworkItem target = resolveRef(requests.get(index), keptById, newByClientKey);
-            HomeworkItem item = inOrder.get(index);
-            if (!Objects.equals(idOf(item.getRefItem()), idOf(target))) {
-                if (locked && requests.get(index).id() != null) {
-                    throw itemsLocked();
-                }
-                item.setRefItem(target);
-                changed = true;
-            }
+            created.get(index).setRefItem(resolveRef(requests.get(index), byKey));
         }
-
-        List<HomeworkItem> removed = stored.stream().filter(item -> !keptById.containsKey(item.getId())).toList();
-        if (!removed.isEmpty()) {
-            if (locked) {
-                throw itemsLocked();
-            }
-            itemRepository.deleteAll(removed);
-            changed = true;
-        }
-        return changed;
     }
 
     /** A clip still rendering may go out: the recipient sees a placeholder until it is done. */
@@ -182,49 +148,37 @@ public class HomeworkContent {
         }
     }
 
-    private static HomeworkItem resolveRef(
-            HomeworkItemRequest request, Map<UUID, HomeworkItem> keptById, Map<String, HomeworkItem> newByClientKey) {
+    private static HomeworkItem resolveRef(HomeworkItemRequest request, Map<String, HomeworkItem> byKey) {
         if (request.questionKind() != HomeworkQuestionKind.TIMESTAMP || request.type() != HomeworkItemType.QUESTION) {
             return null;
         }
         if ((request.refItemId() == null) == (request.refClientKey() == null)) {
             throw timestampRef();
         }
-        HomeworkItem target = request.refItemId() != null
-                ? keptById.get(request.refItemId())
-                : newByClientKey.get(request.refClientKey());
+        String key = request.refItemId() != null ? request.refItemId().toString() : request.refClientKey();
+        HomeworkItem target = byKey.get(key);
         if (target == null || target.getType() != HomeworkItemType.CLIP) {
             throw timestampRef();
         }
         return target;
     }
 
-    /** A new or changed clip: only one of the team's own matches, so the item never opens a foreign clip to the team. */
+    /** Only one of the team's own matches, so the item never opens a foreign clip to the team. Readiness is the publish's check. */
     private Clip requireUsableClip(UUID clipId, Homework homework, User actor) {
         Clip clip = clipRepository.findById(clipId).orElseThrow(() -> new NotFoundException(
                 "error.homework.clip_not_found",
                 new Object[]{clipId},
                 "Clip not found."));
         userAccessService.requireClipForTeamHomework(actor, clipId, homework.getTeam().getId());
-        if (homework.getStatus() != HomeworkStatus.DRAFT) {
-            requireClipReady(clip);
-        }
         return clip;
     }
 
-    private static UUID clipIdOf(HomeworkItem item) {
-        return item.getClip() != null ? item.getClip().getId() : null;
+    private static boolean lostItsClip(HomeworkItem old) {
+        return old != null && old.getType() == HomeworkItemType.CLIP && old.getClip() == null;
     }
 
     private static UUID idOf(HomeworkItem item) {
         return item != null ? item.getId() : null;
-    }
-
-    private static ConflictException itemsLocked() {
-        return new ConflictException(
-                "error.homework.items_locked",
-                new Object[0],
-                "Work was already handed in, so this item cannot change. Make a copy instead.");
     }
 
     private static BadRequestException invalidItem(String fallback) {
@@ -239,8 +193,8 @@ public class HomeworkContent {
     }
 
     /**
-     * What a request says about an item, after the block rules. A field the type does not use is dropped, because an
-     * editor may leave one behind when its kind is switched.
+     * What a request says about an item, after the block rules. A field the type does not use is dropped, so no client
+     * can store one.
      */
     private record ItemFields(
             HomeworkItemType type,
@@ -293,23 +247,6 @@ public class HomeworkContent {
             if (request.body() == null || request.body().isBlank()) {
                 throw invalidItem("The item needs a text.");
             }
-        }
-
-        /** The fields whose change would make an answer already handed in mean something else. */
-        boolean differsInLockedField(HomeworkItem item) {
-            return switch (type) {
-                case TEXT -> false;
-                case CLIP -> !Objects.equals(focusMs, item.getFocusMs());
-                case QUESTION -> !Objects.equals(body, item.getBody())
-                        || questionKind != item.getQuestionKind()
-                        || !Objects.equals(options, item.getOptions())
-                        || !Objects.equals(correctOptions, item.getCorrectOptions())
-                        || required != item.isRequired();
-            };
-        }
-
-        boolean differs(HomeworkItem item) {
-            return !Objects.equals(body, item.getBody()) || differsInLockedField(item);
         }
 
         void applyTo(HomeworkItem item) {

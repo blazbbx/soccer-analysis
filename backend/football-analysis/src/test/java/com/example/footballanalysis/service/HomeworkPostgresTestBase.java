@@ -150,17 +150,9 @@ abstract class HomeworkPostgresTestBase {
         return homeworkService.publish(teamId, draft.id(), new PublishHomeworkRequest(false, List.of(profiles), draft.updatedAt()), coach);
     }
 
-    /** Hands in the whole answer at once, against the homework as it is now. */
+    /** Hands in the whole answer at once. */
     protected AssignmentResponse handIn(UUID assignmentId, User actor, String text, List<HomeworkAnswerRequest> answers) {
-        return answerService.submit(assignmentId, new SubmitAssignmentRequest(text, answers, homeworkUpdatedAt(assignmentId)), actor);
-    }
-
-    protected LocalDateTime homeworkUpdatedAt(UUID assignmentId) {
-        return jdbc.queryForObject("""
-                select homework.updated_at from homeworks homework
-                join homework_assignments assignment on assignment.homework_id = homework.id
-                where assignment.id = ?
-                """, LocalDateTime.class, assignmentId);
+        return answerService.submit(assignmentId, new SubmitAssignmentRequest(text, answers), actor);
     }
 
     // Fixtures
