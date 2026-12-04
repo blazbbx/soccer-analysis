@@ -19,6 +19,13 @@ import { useTranslation } from "react-i18next";
 import { type FileRejection } from "react-dropzone";
 import { UploadField } from "./UploadField";
 import { CornerPreview } from "./CornerPreview";
+import {
+  MatchSetupFields,
+  DEFAULT_MATCH_SETUP,
+  type MatchSetupValue,
+  type PitchType,
+  type VenueType,
+} from "./MatchSetupFields";
 import { type TeamResponse } from "../../../api/generated/model/teamResponse";
 import type {
   Corner,
@@ -34,6 +41,10 @@ export interface MatchUploadData {
   homeTeamColor: string;
   awayTeamColor: string;
   refereeColor: string;
+  pitchType: PitchType;
+  venueType: VenueType;
+  hasFisheyeLens: boolean;
+  cameraId: string | null;
 }
 
 interface UploadDialogProps {
@@ -73,6 +84,8 @@ export const UploadDialog = ({
   const [awayTeamColor, setAwayTeamColor] = useState<string>("#ffffff");
   const [refereeColor, setRefereeColor] = useState<string>("#ffffff");
 
+  const [matchSetup, setMatchSetup] = useState<MatchSetupValue>(DEFAULT_MATCH_SETUP);
+
   const [editedCorners, setEditedCorners] = useState<Corner[]>([]);
 
   // PREPROCESSING is deliberately NOT in isBusy: if the SSE stream dies (lost network,
@@ -103,6 +116,7 @@ export const UploadDialog = ({
     setHomeTeamColor("#ffffff");
     setAwayTeamColor("#ffffff");
     setRefereeColor("#ffffff");
+    setMatchSetup(DEFAULT_MATCH_SETUP);
     setEditedCorners([]);
   };
 
@@ -116,6 +130,10 @@ export const UploadDialog = ({
       homeTeamColor,
       awayTeamColor,
       refereeColor,
+      pitchType: matchSetup.pitchType,
+      venueType: matchSetup.venueType,
+      hasFisheyeLens: matchSetup.hasFisheyeLens,
+      cameraId: matchSetup.hasFisheyeLens ? matchSetup.cameraId : null,
     });
   };
 
@@ -137,7 +155,12 @@ export const UploadDialog = ({
     }
   };
 
-  const isFormValid = selectedFile && homeTeamId && awayTeamName && matchDate;
+  const isFormValid =
+    selectedFile &&
+    homeTeamId &&
+    awayTeamName &&
+    matchDate &&
+    !(matchSetup.hasFisheyeLens && !matchSetup.cameraId);
 
   // ---------- Render helpers per phase ----------
 
@@ -176,6 +199,12 @@ export const UploadDialog = ({
           onChange={(e) => setMatchDate(e.target.value)}
           slotProps={{ inputLabel: { shrink: true } }}
           fullWidth
+          disabled={isBusy}
+        />
+
+        <MatchSetupFields
+          value={matchSetup}
+          onChange={setMatchSetup}
           disabled={isBusy}
         />
 

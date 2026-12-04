@@ -122,6 +122,10 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
               awayTeamColor: data.awayTeamColor,
               refereeColor: data.refereeColor,
               awayTeamName: data.awayTeamName,
+              pitchType: data.pitchType,
+              venueType: data.venueType,
+              hasFisheyeLens: data.hasFisheyeLens,
+              cameraId: data.hasFisheyeLens ? (data.cameraId ?? undefined) : undefined,
             },
           },
           {

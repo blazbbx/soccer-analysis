@@ -1,6 +1,8 @@
 package com.example.footballanalysis.model.responses;
 
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.db.PitchType;
+import com.example.footballanalysis.model.db.VenueType;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,5 +34,12 @@ public record MatchResponse(
         String overallStatus,
         String mlStatus,
         String encodingStatus,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        // Pitch and lens
+        PitchType pitchType,
+        VenueType venueType,
+        double pitchLengthInMeters,
+        double pitchWidthInMeters,
+        String lensCameraName,
+        boolean lensCorrected
 ) {}

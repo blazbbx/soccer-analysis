@@ -4,6 +4,8 @@
  * OpenAPI definition
  * OpenAPI spec version: v0
  */
+import type { UploadMatchRequestPitchType } from './uploadMatchRequestPitchType';
+import type { UploadMatchRequestVenueType } from './uploadMatchRequestVenueType';
 
 export interface UploadMatchRequest {
   /**
@@ -34,24 +36,8 @@ export interface UploadMatchRequest {
    * @maxLength 100
    */
   refereeColor: string;
-  /**
-   * @minLength 0
-   * @maxLength 100
-   */
-  homeTeamShortsColor?: string;
-  /**
-   * @minLength 0
-   * @maxLength 100
-   */
-  homeTeamSocksColor?: string;
-  /**
-   * @minLength 0
-   * @maxLength 100
-   */
-  awayTeamShortsColor?: string;
-  /**
-   * @minLength 0
-   * @maxLength 100
-   */
-  awayTeamSocksColor?: string;
+  pitchType: UploadMatchRequestPitchType;
+  venueType: UploadMatchRequestVenueType;
+  hasFisheyeLens?: boolean;
+  cameraId?: string;
 }

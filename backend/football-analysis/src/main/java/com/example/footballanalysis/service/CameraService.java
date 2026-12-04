@@ -8,6 +8,7 @@ import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.responses.CameraResponse;
 import com.example.footballanalysis.repository.CameraRepository;
 import com.example.footballanalysis.repository.LensCatalogEntryRepository;
+import com.example.footballanalysis.repository.MatchRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class CameraService {
 
     private final CameraRepository cameraRepository;
+    private final MatchRepository matchRepository;
     private final LensCatalogEntryRepository lensCatalogEntryRepository;
     private final ObjectMapper objectMapper;
 
@@ -66,6 +68,8 @@ public class CameraService {
     @Transactional
     public void removeCamera(UUID cameraId, User actor) {
         Camera camera = requireOwnedCamera(cameraId, actor);
+        // The match keeps its own lens snapshot; only the reference to the camera is cleared.
+        matchRepository.clearCamera(camera.getId());
         cameraRepository.delete(camera);
     }
 

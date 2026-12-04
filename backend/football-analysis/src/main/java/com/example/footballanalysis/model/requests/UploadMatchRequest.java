@@ -1,6 +1,9 @@
 package com.example.footballanalysis.model.requests;
 
+import com.example.footballanalysis.model.db.PitchType;
+import com.example.footballanalysis.model.db.VenueType;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
@@ -29,5 +32,15 @@ public record UploadMatchRequest(
 
         @NotBlank(message = "{validation.match.color.required}")
         @Size(max = 100, message = "{validation.match.color.max}")
-        String refereeColor
+        String refereeColor,
+
+        @NotNull(message = "{validation.match.pitchType.required}")
+        PitchType pitchType,
+
+        @NotNull(message = "{validation.match.venueType.required}")
+        VenueType venueType,
+
+        boolean hasFisheyeLens,
+
+        UUID cameraId              // required when hasFisheyeLens
 ) {}

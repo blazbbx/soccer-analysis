@@ -199,6 +199,29 @@
     "home-jersey": "Hazai csapat ruha",
     "away-jersey": "Vendég csapat ruha",
     "referee-jersey": "Bíró ruha",
+    "pitch-type": {
+      "label": "Pálya mérete",
+      "futsal": "Futsal (3 m-es kapu)",
+      "small-sided": "Kispályás (5 m-es kapu)",
+      "football": "Futball (7,32 m-es kapu)"
+    },
+    "venue-type": {
+      "label": "Helyszín",
+      "indoor": "Fedett",
+      "outdoor": "Szabadtéri"
+    },
+    "fisheye": "Halszemoptikával rögzítve",
+    "camera": {
+      "label": "Kamera",
+      "add-option": "Kamera hozzáadása…",
+      "add-title": "Kamera hozzáadása",
+      "add-hint": "Keresd meg a kameráddal vagy akciókameráddal megegyező típust az objektívkatalógusban.",
+      "search-label": "Kamera típusa",
+      "searching": "Keresés…",
+      "no-results": "Nincs találat",
+      "add": "Hozzáadás",
+      "add-error": "A kamerát nem sikerült hozzáadni. Próbáld újra."
+    },
     "color": "Szín",
     "selected-video": "Kiválasztott videó:",
     "uploading": "Feltöltés...",

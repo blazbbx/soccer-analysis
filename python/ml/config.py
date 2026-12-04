@@ -49,10 +49,6 @@ class Config:
     HLS_OUTPUT_WIDTH = int(os.getenv("HLS_OUTPUT_WIDTH", "1280"))
     HLS_OUTPUT_HEIGHT = int(os.getenv("HLS_OUTPUT_HEIGHT", "720"))
 
-    # Minimap pixel dimensions. Must match the minimap image rendered by the frontend.
-    MINIMAP_WIDTH = int(os.getenv("MINIMAP_WIDTH", "105"))
-    MINIMAP_HEIGHT = int(os.getenv("MINIMAP_HEIGHT", "68"))
-
     # Event detection — positional constants as fractions of the minimap so the
     # rules are camera- and pitch-size-independent.
     GOAL_X_FRACTION_MIN = float(os.getenv("GOAL_X_FRACTION_MIN", "0.4625"))

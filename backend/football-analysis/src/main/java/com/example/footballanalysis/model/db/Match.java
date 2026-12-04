@@ -67,6 +67,24 @@ public class Match implements Persistable<UUID> {
     private String encodingStatus;
     private String fieldDetectionStatus;
 
+    // Pitch, venue and lens snapshot. Nullable: matches created before these existed have none
+    // and are read through the effective...() accessors.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pitch_type", length = 20)
+    private PitchType pitchType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "venue_type", length = 20)
+    private VenueType venueType;
+
+    @Embedded
+    private LensCorrectionSettings lensCorrection;
+
+    // The snapshot above is what processing uses, so deleting the camera never changes an old match.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "camera_id")
+    private Camera camera;
+
     private LocalDateTime createdAt;
 
     @PrePersist
@@ -78,6 +96,20 @@ public class Match implements Persistable<UUID> {
     @Transient
     public boolean isNew() {
         return this.createdAt == null;
+    }
+
+    public PitchType effectivePitchType() {
+        return pitchType != null ? pitchType : PitchType.FOOTBALL;
+    }
+
+    public VenueType effectiveVenueType() {
+        return venueType != null ? venueType : VenueType.OUTDOOR;
+    }
+
+    public LensCorrectionSettings effectiveLensCorrection() {
+        return lensCorrection != null && lensCorrection.getLensModel() != null
+                ? lensCorrection
+                : LensCorrectionSettings.legacyDefault();
     }
 
     public boolean isFullyProcessed() {

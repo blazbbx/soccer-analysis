@@ -6,6 +6,7 @@ import uuid
 
 from config import config
 from object_detection.detector import ObjectDetector
+from object_detection.match_settings import PitchDimensions
 from object_detection.video_processor import VideoFrameProcessor
 from soccer_shared.lens_correction import LensCorrection
 from util.minio_client import MinioClient
@@ -60,6 +61,7 @@ class ObjectDetectionPipeline:
             away_hex = _require_color(message, "awayTeamColor", match_id)
             referee_hex = _require_color(message, "refereeColor", match_id)
             lens_correction = LensCorrection.from_message(message.get("lens"))
+            pitch = PitchDimensions.from_message(message.get("pitch"))
 
             logger.info(
                 f"[➡] Object detection request for matchId={match_id}, file={file_name}",
@@ -69,6 +71,7 @@ class ObjectDetectionPipeline:
                 f"home={home_hex}, away={away_hex}, ref={referee_hex}",
             )
             logger.info(f"[*] Lens correction: {lens_correction.describe()}")
+            logger.info(f"[*] Pitch: {pitch}")
 
             temp_video_path = self._download_video(bucket_name, file_name, match_id)
 
@@ -79,6 +82,7 @@ class ObjectDetectionPipeline:
                 away_hex=away_hex,
                 referee_hex=referee_hex,
                 lens_correction=lens_correction,
+                pitch=pitch,
             )
             tracking = processor.process(temp_video_path)
 

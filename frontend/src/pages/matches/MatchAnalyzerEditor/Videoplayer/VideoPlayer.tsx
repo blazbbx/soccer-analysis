@@ -4,6 +4,7 @@ import { HlsVideo } from './HlsVideo';
 import { DrawingCanvas, type DrawingCanvasHandle } from './DrawingCanvas';
 import type { BallFrameMap, TrackingFrameMap } from '../../hooks/VideoEdit/useTrackingData';
 import type { TeamColors } from '../../../../utils/renderers/pitchRenderer';
+import type { PitchDimensions } from '../../../../utils/pitchDimensions';
 import { useVideoBuffering } from '../../hooks/VideoEdit/useVideoBuffering';
 
 interface VideoPlayerProps {
@@ -14,6 +15,7 @@ interface VideoPlayerProps {
   isHidden: boolean;
   show2DView: boolean;
   teamColors?: TeamColors;
+  pitch: PitchDimensions;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -24,6 +26,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   isHidden,
   show2DView,
   teamColors,
+  pitch,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const drawingCanvasRef = useRef<DrawingCanvasHandle>(null);
@@ -49,6 +52,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ballMap={ballMap}
         show2DView={show2DView}
         teamColors={teamColors}
+        pitch={pitch}
       />
       {isBuffering && (
         <Box

@@ -18,6 +18,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { ROLES } from "../../../types/roles";
 import { SaveClipDialog } from "./SaveClipDialog";
 import { useClipUpload } from "../../../services/recordingService";
+import { pitchDimensionsFor } from "../../../utils/pitchDimensions";
 
 export const MatchAnalyzerEditor = ({
   matchData,
@@ -52,6 +53,7 @@ export const MatchAnalyzerEditor = ({
     away: matchData.awayTeamColor,
     referee: matchData.refereeColor,
   };
+  const pitch = pitchDimensionsFor(matchData);
   useLabelsAutoSave(matchData.id!, videoFps, isEditor ? isLoaded : false);
 
   const handleToggle2DView = useCallback(() => {
@@ -102,6 +104,7 @@ export const MatchAnalyzerEditor = ({
                     isHidden={show2DView}
                     show2DView={show2DView}
                     teamColors={teamColors}
+                    pitch={pitch}
                   />
                 </Box>
                 {show2DView && (
@@ -110,6 +113,7 @@ export const MatchAnalyzerEditor = ({
                     ballMap={ballMap}
                     videoFps={videoFps}
                     teamColors={teamColors}
+                    pitch={pitch}
                   />
                 )}
               </Box>

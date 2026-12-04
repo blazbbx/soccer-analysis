@@ -7,6 +7,7 @@ import supervision as sv
 from config import config
 from object_detection.detector import ObjectDetector
 from object_detection.event_detector import EventDetector
+from object_detection.match_settings import PitchDimensions
 from object_detection.minimap_calculator import MinimapCalculator
 from object_detection.team_classifier import TeamClassifier
 from soccer_shared.lens_correction import LensCorrection
@@ -39,10 +40,12 @@ class VideoFrameProcessor:
         away_hex: str,
         referee_hex: str,
         lens_correction: LensCorrection,
+        pitch: PitchDimensions,
     ):
         self.detector = detector
         self.lens_correction = lens_correction
         self.corners_xy = corners_xy
+        self.pitch = pitch
         self.team_classifier = TeamClassifier(home_hex, away_hex, referee_hex)
 
         self._polygon = np.array(corners_xy, dtype=np.int32)
@@ -61,15 +64,17 @@ class VideoFrameProcessor:
             track_activation_threshold=config.BALL_CONF,
         )
 
-        # The minimap calculator is constructed per video — we need to know the
+        # The minimap calculator is constructed per video - we need to know the
         # frame resolution before we can defish, and the four corner coordinates
-        # are camera-specific.
+        # are camera-specific. Minimap units are metres on the match's pitch.
         self.minimap = MinimapCalculator(
-            source=np.array(corners_xy),
-            minimap_size=(config.MINIMAP_WIDTH, config.MINIMAP_HEIGHT),
+            source_corners=np.array(corners_xy),
+            pitch=pitch,
         )
+        # Event zones (goal mouth, corner radius) are fractions of the pitch
+        # size, so the detector must see the same dimensions as the minimap.
         self.event_detector = EventDetector(
-            config.MINIMAP_WIDTH, config.MINIMAP_HEIGHT,
+            pitch.length_in_meters, pitch.width_in_meters,
         )
 
     # How often to emit a progress line during the per-frame loop. Tuned so a

@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useRef, useEffect } from 'react';
+import React, { forwardRef, useImperativeHandle, useRef, useEffect, useState } from 'react';
 import { useVideoPlayback } from '../../../../context/VideoPlayerContext';
 import { useRecording } from '../../../../context/RecordingContext';
 import { useRecordingPitchDrawing } from '../../hooks/VideoEdit/useRecordingPitchDrawing';
@@ -6,6 +6,7 @@ import { useRecordingPitchFollowDrawing } from '../../hooks/VideoEdit/useRecordi
 import { renderPitchFrame, type TeamColors } from '../../../../utils/renderers/pitchRenderer';
 import { renderStaticDrawings } from '../../../../utils/renderers/staticRenderer';
 import { renderPitchAnchoredDrawings } from '../../../../utils/renderers/pitchAnchoredRenderer';
+import { getPlaceholderImage, pitchViewBox, type PitchDimensions } from '../../../../utils/pitchDimensions';
 import type { StaticDrawing, AnchoredDrawing } from '../../../../types/drawings';
 import type { BallFrameMap, TrackingFrameMap } from '../../hooks/VideoEdit/useTrackingData';
 
@@ -18,14 +19,17 @@ interface PitchCanvasProps {
   ballMap: BallFrameMap;
   videoFps: number;
   teamColors?: TeamColors;
+  pitch: PitchDimensions;
 }
 
-// Fixed recording resolution matching 105:68 pitch aspect ratio
+// Fixed recording width; the height follows the pitch view box ratio (pitch plus
+// margin), so it matches the on-screen 2D view.
 const REC_W = 1280;
-const REC_H = Math.round(1280 * 68 / 105);
 
 export const PitchCanvas = forwardRef<PitchCanvasHandle, PitchCanvasProps>(
-  ({ frameMap, ballMap, videoFps, teamColors }, ref) => {
+  ({ frameMap, ballMap, videoFps, teamColors, pitch }, ref) => {
+    const viewBox = pitchViewBox(pitch);
+    const recordingHeight = Math.round(REC_W * viewBox.height / viewBox.width);
     const bgRef         = useRef<HTMLCanvasElement>(null);
     const staticRef     = useRef<HTMLCanvasElement>(null);
     const anchorRef     = useRef<HTMLCanvasElement>(null);
@@ -35,19 +39,29 @@ export const PitchCanvas = forwardRef<PitchCanvasHandle, PitchCanvasProps>(
     const { isRecording, drawings } = useRecording();
 
     useRecordingPitchDrawing(staticRef);
-    useRecordingPitchFollowDrawing(anchorRef, frameMap, videoFps);
+    useRecordingPitchFollowDrawing(anchorRef, frameMap, videoFps, pitch);
+
+    // The placeholder image loads asynchronously; redraw the background once it is ready.
+    const [placeholderLoadCount, setPlaceholderLoadCount] = useState(0);
+    useEffect(() => {
+      const placeholder = getPlaceholderImage(pitch);
+      if (placeholder.complete) return;
+      const handleLoad = () => setPlaceholderLoadCount((count) => count + 1);
+      placeholder.addEventListener('load', handleLoad);
+      return () => placeholder.removeEventListener('load', handleLoad);
+    }, [pitch]);
 
     useImperativeHandle(ref, () => ({
       get canvasElement() { return compositorRef.current; },
     }));
 
-    // Size all canvases once on mount
+    // Size all canvases whenever the pitch shape changes
     useEffect(() => {
       for (const r of [bgRef, staticRef, anchorRef, compositorRef]) {
         const c = r.current;
-        if (c) { c.width = REC_W; c.height = REC_H; }
+        if (c) { c.width = REC_W; c.height = recordingHeight; }
       }
-    }, []);
+    }, [recordingHeight]);
 
     // Redraw pitch background whenever video position changes
     useEffect(() => {
@@ -59,8 +73,8 @@ export const PitchCanvas = forwardRef<PitchCanvasHandle, PitchCanvasProps>(
       const entries = frameMap.get(currentFrame) ?? [];
       const ballEntry = ballMap.get(currentFrame);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      renderPitchFrame(ctx, canvas.width, canvas.height, entries, ballEntry, teamColors);
-    }, [currentTime, videoFps, frameMap, ballMap, teamColors]);
+      renderPitchFrame(ctx, canvas.width, canvas.height, entries, ballEntry, teamColors, pitch);
+    }, [currentTime, videoFps, frameMap, ballMap, teamColors, pitch, placeholderLoadCount, recordingHeight]);
 
     // Re-render pitch static drawings whenever drawings state changes
     const pitchStatic = drawings.filter(
@@ -88,9 +102,9 @@ export const PitchCanvas = forwardRef<PitchCanvasHandle, PitchCanvasProps>(
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (pitchAnchored.length > 0) {
         const currentFrame = videoFps > 0 ? Math.round(currentTime * videoFps) + 1 : 1;
-        renderPitchAnchoredDrawings(ctx, pitchAnchored, canvas.width, canvas.height, currentFrame, frameMap);
+        renderPitchAnchoredDrawings(ctx, pitchAnchored, canvas.width, canvas.height, currentFrame, frameMap, pitch);
       }
-    }, [drawings, currentTime, videoFps, frameMap]);
+    }, [drawings, currentTime, videoFps, frameMap, pitch]);
 
     // Composite all layers into the exposed canvas while recording
     useEffect(() => {

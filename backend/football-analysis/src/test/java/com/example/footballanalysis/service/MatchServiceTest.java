@@ -5,6 +5,8 @@ import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.db.Clip;
 import com.example.footballanalysis.model.db.Match;
+import com.example.footballanalysis.model.db.PitchType;
+import com.example.footballanalysis.model.db.VenueType;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.requests.UploadMatchRequest;
 import com.example.footballanalysis.repository.ClipRepository;
@@ -65,6 +67,9 @@ class MatchServiceTest {
     private AuditEventService auditEventService;
 
     @Mock
+    private CameraService cameraService;
+
+    @Mock
     private S3Client s3Client;
 
     @Mock
@@ -85,6 +90,7 @@ class MatchServiceTest {
                 videoStorageService,
                 minioObjectCleanupService,
                 auditEventService,
+                cameraService,
                 new ObjectMapper(),
                 s3Client,
                 fanRepository,
@@ -419,7 +425,11 @@ class MatchServiceTest {
                 matchDate,
                 "Premier",
                 "Premier",
-                "Elite"
+                "Elite",
+                PitchType.FOOTBALL,
+                VenueType.OUTDOOR,
+                false,
+                null
         );
     }
 }

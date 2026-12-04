@@ -5,6 +5,8 @@
  * OpenAPI spec version: v0
  */
 import type { Corner } from './corner';
+import type { MatchResponsePitchType } from './matchResponsePitchType';
+import type { MatchResponseVenueType } from './matchResponseVenueType';
 
 export interface MatchResponse {
   id?: string;
@@ -15,10 +17,6 @@ export interface MatchResponse {
   homeTeamColor?: string;
   awayTeamColor?: string;
   refereeColor?: string;
-  homeTeamShortsColor?: string;
-  homeTeamSocksColor?: string;
-  awayTeamShortsColor?: string;
-  awayTeamSocksColor?: string;
   matchDate?: string;
   homeScore?: number;
   awayScore?: number;
@@ -32,4 +30,10 @@ export interface MatchResponse {
   mlStatus?: string;
   encodingStatus?: string;
   createdAt?: string;
+  pitchType?: MatchResponsePitchType;
+  venueType?: MatchResponseVenueType;
+  pitchLengthInMeters?: number;
+  pitchWidthInMeters?: number;
+  lensCameraName?: string;
+  lensCorrected?: boolean;
 }

@@ -13,5 +13,8 @@ public record VideoProcessingStartMessage(
         List<Corner> corners,
         String homeTeamColor,
         String awayTeamColor,
-        String refereeColor
+        String refereeColor,
+        LensCorrectionPayload lens,
+        PitchPayload pitch,
+        String venue
 ) {}

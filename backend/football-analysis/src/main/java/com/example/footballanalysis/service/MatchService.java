@@ -8,6 +8,9 @@ import com.example.footballanalysis.model.Corner;
 import com.example.footballanalysis.model.requests.ConfirmCornersRequest;
 import com.example.footballanalysis.model.requests.UpdateTrackingLabelDataRequest;
 import com.example.footballanalysis.model.db.Clip;
+import com.example.footballanalysis.model.db.Camera;
+import com.example.footballanalysis.model.db.LensCorrectionSettings;
+import com.example.footballanalysis.model.db.LensModelType;
 import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.requests.UpdateMatchRequest;
@@ -56,6 +59,7 @@ public class MatchService {
     private final S3PresignerService videoStorageService;
     private final MinioObjectCleanupService minioObjectCleanupService;
     private final AuditEventService auditEventService;
+    private final CameraService cameraService;
     @Autowired(required = false)
     private UserAccessService userAccessService;
     private final ObjectMapper objectMapper;
@@ -114,6 +118,20 @@ public class MatchService {
         match.setHomeTeamColor(homeTeamColor);
         match.setAwayTeamColor(awayTeamColor);
         match.setRefereeColor(refereeColor);
+
+        match.setPitchType(request.pitchType());
+        match.setVenueType(request.venueType());
+        if (request.hasFisheyeLens()) {
+            if (request.cameraId() == null) {
+                throw new BadRequestException("validation.match.camera.required", new Object[0],
+                        "Choose the camera that recorded this video.");
+            }
+            Camera camera = cameraService.requireOwnedCamera(request.cameraId(), actor);
+            match.setCamera(camera);
+            match.setLensCorrection(LensCorrectionSettings.fromCamera(camera));
+        } else {
+            match.setLensCorrection(LensCorrectionSettings.none());
+        }
 
 
         String extension = "";
@@ -577,7 +595,13 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
                 match.getOverallStatus(),
                 match.getMlStatus(),
                 match.getEncodingStatus(),
-                match.getCreatedAt()
+                match.getCreatedAt(),
+                match.effectivePitchType(),
+                match.effectiveVenueType(),
+                match.effectivePitchType().lengthInMeters(),
+                match.effectivePitchType().widthInMeters(),
+                match.effectiveLensCorrection().getLensCameraName(),
+                match.effectiveLensCorrection().getLensModel() != LensModelType.NONE
         );
     }
 

@@ -4,21 +4,19 @@ import type { TrackingFrameMap } from '../../pages/matches/hooks/VideoEdit/useTr
 import { drawPenPath, drawArrow, drawCircle } from '../canvasDrawing';
 import { findPlayerEntry } from './anchoredRenderer';
 
-// SVG viewBox: `-3 -2 ${PITCH_W+6} ${PITCH_H+4}` = -3 -2 111 72
-const VB_X = -3;
-const VB_Y = -2;
-const VB_W = 111;
-const VB_H = 72;
+import { pitchViewBox, type PitchDimensions } from '../pitchDimensions';
 
 export function pitchToCanvas(
   tx: number,
   ty: number,
   canvasWidth: number,
   canvasHeight: number,
+  pitch: PitchDimensions,
 ): { x: number; y: number } {
+  const viewBox = pitchViewBox(pitch);
   return {
-    x: (tx - VB_X) / VB_W * canvasWidth,
-    y: (ty - VB_Y) / VB_H * canvasHeight,
+    x: (tx - viewBox.x) / viewBox.width * canvasWidth,
+    y: (ty - viewBox.y) / viewBox.height * canvasHeight,
   };
 }
 
@@ -29,6 +27,7 @@ export function renderPitchAnchoredDrawings(
   canvasHeight: number,
   currentFrame: number,
   frameMap: TrackingFrameMap,
+  pitch: PitchDimensions,
 ): void {
   for (const drawing of drawings) {
     const result = findPlayerEntry(frameMap, currentFrame, drawing.playerId, TRACKING_GAP_TOLERANCE);
@@ -37,7 +36,7 @@ export function renderPitchAnchoredDrawings(
     const { entry, gap } = result;
     if (entry.tx == null || entry.ty == null) continue;
 
-    const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvasWidth, canvasHeight);
+    const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvasWidth, canvasHeight, pitch);
 
     const pixelPoints = drawing.points.map((p) => ({
       x: cx + p.dx * canvasWidth,

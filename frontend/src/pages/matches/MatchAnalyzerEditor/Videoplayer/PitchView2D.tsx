@@ -11,12 +11,14 @@ import { getNearbyEntries } from '../../hooks/VideoEdit/useFollowPlayerDrawing';
 import { pitchToCanvas, renderPitchAnchoredDrawings } from '../../../../utils/renderers/pitchAnchoredRenderer';
 import { renderStaticDrawings } from '../../../../utils/renderers/staticRenderer';
 import type { StaticDrawing, AnchoredDrawing } from '../../../../types/drawings';
+import { pitchViewBox, type PitchDimensions } from '../../../../utils/pitchDimensions';
 
 interface PitchView2DProps {
   frameMap: TrackingFrameMap;
   ballMap: BallFrameMap;
   videoFps: number;
   teamColors?: TeamColors;
+  pitch: PitchDimensions;
 }
 
 // Used only when an entry has no `team` field (e.g. mock JSON output).
@@ -31,8 +33,6 @@ const colorFor = (entry: TrackingEntry, teamColors?: TeamColors): string => {
   return FALLBACK_PLAYER_COLORS[(entry.player_id - 1) % FALLBACK_PLAYER_COLORS.length];
 };
 
-const PITCH_W = 105;
-const PITCH_H = 68;
 const PENALTY_DEPTH  = 16.5;
 const PENALTY_WIDTH  = 40.32;
 const GOAL_DEPTH     = 5.5;
@@ -43,9 +43,10 @@ const CENTER_R       = 9.15;
 const PENALTY_SPOT   = 11;
 const CORNER_R       = 1;
 const PLAYER_SVG_RADIUS = 1.6;
-const VB_W = 111;
 
-const PitchMarkings: React.FC = () => {
+const FootballMarkings: React.FC<{ pitch: PitchDimensions }> = ({ pitch }) => {
+  const PITCH_W = pitch.lengthInMeters;
+  const PITCH_H = pitch.widthInMeters;
   const penaltyY  = (PITCH_H - PENALTY_WIDTH)  / 2;
   const goalAreaY = (PITCH_H - GOAL_WIDTH)      / 2;
   const goalPostY = (PITCH_H - GOAL_POST_WIDTH) / 2;
@@ -79,7 +80,11 @@ const PLAYER_CIRCLE_COLORS = [
   '#2196f3', '#9c27b0', '#00bcd4', '#ff5722',
 ];
 
-export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, videoFps, teamColors }) => {
+export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, videoFps, teamColors, pitch }) => {
+  const PITCH_W = pitch.lengthInMeters;
+  const PITCH_H = pitch.widthInMeters;
+  const viewBox = pitchViewBox(pitch);
+  const VB_W = viewBox.width;
   const { currentTime } = useVideoPlayback();
   const { isPlaying } = useVideoPlayer();
   const { isRecording, followPlayerMode, selectedPlayerId, setSelectedPlayerId, drawings, drawingsRef } = useRecording();
@@ -89,7 +94,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
   const anchorCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useRecordingPitchDrawing(drawCanvasRef);
-  useRecordingPitchFollowDrawing(anchorCanvasRef, frameMap, videoFps);
+  useRecordingPitchFollowDrawing(anchorCanvasRef, frameMap, videoFps, pitch);
 
   const currentFrame = videoFps > 0 ? Math.round(currentTime * videoFps) + 1 : 1;
   const entries = frameMap.get(currentFrame) ?? [];
@@ -121,7 +126,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
       const anchorCtx = anchor.getContext('2d');
       const frame = videoFps > 0 ? Math.round(currentTime * videoFps) + 1 : 1;
       if (anchorCtx && anchoredPitch.length > 0) {
-        renderPitchAnchoredDrawings(anchorCtx, anchoredPitch, anchor.width, anchor.height, frame, frameMap);
+        renderPitchAnchoredDrawings(anchorCtx, anchoredPitch, anchor.width, anchor.height, frame, frameMap, pitch);
       }
     };
 
@@ -142,7 +147,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
       (d): d is AnchoredDrawing => d.type === 'anchored' && d.view === 'pitch'
     );
     if (pitchAnchored.length > 0) {
-      renderPitchAnchoredDrawings(ctx, pitchAnchored, canvas.width, canvas.height, currentFrame, frameMap);
+      renderPitchAnchoredDrawings(ctx, pitchAnchored, canvas.width, canvas.height, currentFrame, frameMap, pitch);
     }
 
     if (!isRecording || !followPlayerMode) return;
@@ -153,7 +158,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
     if (selectedPlayerId === null && !isPlaying) {
       frameEntries.forEach((entry, idx) => {
         if (entry.tx == null || entry.ty == null) return;
-        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height);
+        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height, pitch);
         const color = PLAYER_CIRCLE_COLORS[idx % PLAYER_CIRCLE_COLORS.length];
         ctx.save();
         ctx.strokeStyle = color;
@@ -171,7 +176,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
     } else if (selectedPlayerId !== null) {
       const entry = frameEntries.find((e) => e.player_id === selectedPlayerId);
       if (entry?.tx != null && entry?.ty != null) {
-        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height);
+        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height, pitch);
         ctx.save();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
@@ -182,7 +187,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
         ctx.restore();
       }
     }
-  }, [isRecording, followPlayerMode, selectedPlayerId, isPlaying, currentFrame, frameMap, drawings]);
+  }, [isRecording, followPlayerMode, selectedPlayerId, isPlaying, currentFrame, frameMap, drawings, pitch]);
 
   // Clear static drawing canvas when recording stops
   useEffect(() => {
@@ -209,7 +214,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
 
       for (const entry of frameEntries) {
         if (entry.tx == null || entry.ty == null) continue;
-        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height);
+        const { x: cx, y: cy } = pitchToCanvas(entry.tx, entry.ty, canvas.width, canvas.height, pitch);
         if (Math.hypot(clickX - cx, clickY - cy) <= hitRadius) {
           setSelectedPlayerId(entry.player_id);
           return;
@@ -219,7 +224,7 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
 
     canvas.addEventListener('mousedown', handleClick);
     return () => canvas.removeEventListener('mousedown', handleClick);
-  }, [isRecording, followPlayerMode, selectedPlayerId, isPlaying, currentFrame, frameMap, setSelectedPlayerId]);
+  }, [isRecording, followPlayerMode, selectedPlayerId, isPlaying, currentFrame, frameMap, setSelectedPlayerId, pitch]);
 
   return (
     <Box
@@ -227,13 +232,13 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
       sx={{
         position: 'relative',
         width: '100%',
-        aspectRatio: `${PITCH_W} / ${PITCH_H}`,
+        aspectRatio: `${viewBox.width} / ${viewBox.height}`,
         bgcolor: '#1a6b1a',
         overflow: 'hidden',
       }}
     >
       <svg
-        viewBox={`-3 -2 ${PITCH_W + 6} ${PITCH_H + 4}`}
+        viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
         width="100%"
         height="100%"
         style={{ display: 'block' }}
@@ -248,7 +253,9 @@ export const PitchView2D: React.FC<PitchView2DProps> = ({ frameMap, ballMap, vid
             fill={i % 2 === 0 ? '#1e7a1e' : '#1a6b1a'}
           />
         ))}
-        <PitchMarkings />
+        {pitch.isFootball
+          ? <FootballMarkings pitch={pitch} />
+          : <image href={pitch.placeholderImage} x={0} y={0} width={PITCH_W} height={PITCH_H} />}
         {entries.map((entry) => {
           if (entry.tx == null || entry.ty == null) return null;
           const color = colorFor(entry, teamColors);

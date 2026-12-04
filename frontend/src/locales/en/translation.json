@@ -199,6 +199,29 @@
     "home-jersey": "Home Team Jersey",
     "away-jersey": "Away Team Jersey",
     "referee-jersey": "Referee Jersey",
+    "pitch-type": {
+      "label": "Pitch size",
+      "futsal": "Futsal (3 m goals)",
+      "small-sided": "Small-sided (5 m goals)",
+      "football": "Football (7.32 m goals)"
+    },
+    "venue-type": {
+      "label": "Venue",
+      "indoor": "Indoor",
+      "outdoor": "Outdoor"
+    },
+    "fisheye": "Recorded with a fisheye lens",
+    "camera": {
+      "label": "Camera",
+      "add-option": "Add a camera…",
+      "add-title": "Add a camera",
+      "add-hint": "Search the lens catalog for your camera or action cam model.",
+      "search-label": "Camera model",
+      "searching": "Searching…",
+      "no-results": "No matching cameras",
+      "add": "Add",
+      "add-error": "Could not add the camera. Please try again."
+    },
     "color": "Color",
     "selected-video": "Selected video:",
     "uploading": "Uploading...",

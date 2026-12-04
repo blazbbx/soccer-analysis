@@ -6,6 +6,7 @@ import { AnchorCanvas, type AnchorCanvasHandle } from './AnchorCanvas';
 import { PitchCanvas, type PitchCanvasHandle } from './PitchCanvas';
 import type { BallFrameMap, TrackingFrameMap } from '../../hooks/VideoEdit/useTrackingData';
 import type { TeamColors } from '../../../../utils/renderers/pitchRenderer';
+import type { PitchDimensions } from '../../../../utils/pitchDimensions';
 
 export interface DrawingCanvasHandle {
   clear: () => void;
@@ -18,10 +19,11 @@ interface DrawingCanvasProps {
   ballMap: BallFrameMap;
   show2DView: boolean;
   teamColors?: TeamColors;
+  pitch: PitchDimensions;
 }
 
 export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>(
-  ({ videoRef, videoFps, frameMap, ballMap, show2DView, teamColors }, ref) => {
+  ({ videoRef, videoFps, frameMap, ballMap, show2DView, teamColors, pitch }, ref) => {
     const staticRef    = useRef<StaticCanvasHandle>(null);
     const anchorRef    = useRef<AnchorCanvasHandle>(null);
     const pitchRef     = useRef<PitchCanvasHandle>(null);
@@ -102,6 +104,7 @@ export const DrawingCanvas = forwardRef<DrawingCanvasHandle, DrawingCanvasProps>
             ballMap={ballMap}
             videoFps={videoFps}
             teamColors={teamColors}
+            pitch={pitch}
           />
         )}
         <canvas ref={compositorRef} style={{ display: 'none' }} />

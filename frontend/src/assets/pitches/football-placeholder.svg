@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 105 68" width="1050" height="680">
+  <!-- Fallback only: football pitches are drawn in code (pitchRenderer.ts / PitchView2D.tsx).
+       Football pitch 105 x 68 m, 1 unit = 1 m; the image edges are the outer edges of the touchlines and goal lines.
+       Laws of the Game (Law 1): centre circle r 9.15 m; penalty area 16.5 m deep, 40.32 m wide; goal area 5.5 m
+       deep, 18.32 m wide; penalty mark 11 m; penalty arc r 9.15 m from the penalty mark; corner arcs r 1 m.
+       Lines are 0.4 m wide and lie inside the area they bound. -->
+  <g stroke="rgba(255,255,255,0.85)" stroke-width="0.4" fill="none">
+    <rect x="0.2" y="0.2" width="104.6" height="67.6" />
+    <line x1="52.5" y1="0" x2="52.5" y2="68" />
+    <circle cx="52.5" cy="34" r="8.95" />
+    <path d="M 0 14.04 H 16.3 V 53.96 H 0" />
+    <path d="M 0 25.04 H 5.3 V 42.96 H 0" />
+    <path d="M 16.5 26.688 A 9.15 9.15 0 0 1 16.5 41.312" />
+    <path d="M 105 14.04 H 88.7 V 53.96 H 105" />
+    <path d="M 105 25.04 H 99.7 V 42.96 H 105" />
+    <path d="M 88.5 26.688 A 9.15 9.15 0 0 0 88.5 41.312" />
+    <!-- goal width (7.32 m between the posts): short marks at each post -->
+    <path d="M 0 30.34 H 1.5 M 0 37.66 H 1.5 M 105 30.34 H 103.5 M 105 37.66 H 103.5" />
+    <path d="M 0 0.8 A 0.8 0.8 0 0 0 0.8 0" />
+    <path d="M 104.2 0 A 0.8 0.8 0 0 0 105 0.8" />
+    <path d="M 105 67.2 A 0.8 0.8 0 0 0 104.2 68" />
+    <path d="M 0.8 68 A 0.8 0.8 0 0 0 0 67.2" />
+  </g>
+  <g fill="rgba(255,255,255,0.85)">
+    <circle cx="52.5" cy="34" r="0.3" />
+    <circle cx="11" cy="34" r="0.3" />
+    <circle cx="94" cy="34" r="0.3" />
+  </g>
+</svg>

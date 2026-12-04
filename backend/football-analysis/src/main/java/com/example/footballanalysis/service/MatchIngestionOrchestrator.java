@@ -2,6 +2,8 @@ package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.config.RabbitMQConfig;
 import com.example.footballanalysis.dto.FieldDetectionStartMessage;
+import com.example.footballanalysis.dto.LensCorrectionPayload;
+import com.example.footballanalysis.dto.PitchPayload;
 import com.example.footballanalysis.dto.VideoProcessingStartMessage;
 import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.exception.WebhookPayloadException;
@@ -76,7 +78,8 @@ public class MatchIngestionOrchestrator {
 
         FieldDetectionStartMessage message = new FieldDetectionStartMessage(
                 match.getId().toString(),
-                videoUrl
+                videoUrl,
+                LensCorrectionPayload.from(match.effectiveLensCorrection())
         );
 
         try {
@@ -120,7 +123,10 @@ public class MatchIngestionOrchestrator {
                 corners,
                 match.getHomeTeamColor(),
                 match.getAwayTeamColor(),
-                match.getRefereeColor()
+                match.getRefereeColor(),
+                LensCorrectionPayload.from(match.effectiveLensCorrection()),
+                PitchPayload.from(match.effectivePitchType()),
+                match.effectiveVenueType().name()
         );
 
         try {
