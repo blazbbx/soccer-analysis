@@ -5,6 +5,10 @@
  * OpenAPI spec version: v0
  */
 
-export type UploadClubNoticeBody = {
-  file?: Blob;
-};
+export interface UpdateCupRequest {
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
+  name: string;
+}

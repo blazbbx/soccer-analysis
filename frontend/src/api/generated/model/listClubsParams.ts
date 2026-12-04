@@ -4,8 +4,10 @@
  * OpenAPI definition
  * OpenAPI spec version: v0
  */
+import type { ListClubsView } from './listClubsView';
 
 export type ListClubsParams = {
 page?: number;
 size?: number;
+view?: ListClubsView;
 };

@@ -5,12 +5,14 @@
  * OpenAPI spec version: v0
  */
 
-export type CreateInvite1Role = typeof CreateInvite1Role[keyof typeof CreateInvite1Role];
+export type GetCupMatchesOfMatchView = typeof GetCupMatchesOfMatchView[keyof typeof GetCupMatchesOfMatchView];
 
 
-export const CreateInvite1Role = {
+export const GetCupMatchesOfMatchView = {
   ADMIN: 'ADMIN',
   PLAYER: 'PLAYER',
   COACH: 'COACH',
   FAN: 'FAN',
+  PARENT: 'PARENT',
+  CLUB_ADMIN: 'CLUB_ADMIN',
 } as const;

@@ -18,7 +18,7 @@ export interface CreateClubRequest {
   shortName?: string;
   /**
    * @minLength 0
-   * @maxLength 500
+   * @maxLength 255
    */
   logoUrl?: string;
 }

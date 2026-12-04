@@ -6,5 +6,6 @@
  */
 
 export interface SseEmitter {
-  timeout?: number;
+  /** @nullable */
+  timeout?: number | null;
 }

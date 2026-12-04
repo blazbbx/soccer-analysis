@@ -14,4 +14,5 @@ export interface CupListItem {
   createdByLastName?: string;
   teamCount?: number;
   matchCount?: number;
+  canManage?: boolean;
 }

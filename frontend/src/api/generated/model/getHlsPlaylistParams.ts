@@ -5,8 +5,6 @@
  * OpenAPI spec version: v0
  */
 
-export type ListPastParams = {
-beforeStartsAt?: string;
-beforeId?: string;
-limit?: number;
+export type GetHlsPlaylistParams = {
+token: string;
 };

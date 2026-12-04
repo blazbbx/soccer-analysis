@@ -5,4 +5,4 @@
  * OpenAPI spec version: v0
  */
 
-export interface JsonNode { [key: string]: unknown }
+export interface JsonNode {}

@@ -32,20 +32,19 @@ import type {
   CupTeamCreateRequest,
   CupTeamResponse,
   GetAllCupsParams,
+  GetCupMatchesOfMatchParams,
   GetCupParams,
   GetMatchesParams,
   GetStandingsParams,
   GetTeamsParams,
   LinkRealMatchParams,
+  MatchCupLinkResponse,
   PageResponseCupListItem,
+  UpdateCupRequest,
   UpdateMatchScoreRequest
 } from '../model';
 
 import { customInstance } from '../../axiosInstance';
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-      type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -53,6 +52,259 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
 /**
+ * @summary Kupa lekérése
+ */
+export const getGetCupUrl = (cupId: string,
+    params?: GetCupParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/cups/${cupId}?${stringifiedParams}` : `/api/cups/${cupId}`
+}
+
+export const getCup = async (cupId: string,
+    params?: GetCupParams, options?: RequestInit): Promise<CupResponse> => {
+  
+  return customInstance<CupResponse>(getGetCupUrl(cupId,params),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+  
+
+
+
+
+export const getGetCupQueryKey = (cupId: string,
+    params?: GetCupParams,) => {
+    return [
+    `/api/cups/${cupId}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+    
+export const getGetCupQueryOptions = <TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(cupId: string,
+    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCupQueryKey(cupId,params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCup>>> = ({ signal }) => getCup(cupId,params, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(cupId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCupQueryResult = NonNullable<Awaited<ReturnType<typeof getCup>>>
+export type GetCupQueryError = unknown
+
+
+export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
+ cupId: string,
+    params: undefined |  GetCupParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCup>>,
+          TError,
+          Awaited<ReturnType<typeof getCup>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
+ cupId: string,
+    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCup>>,
+          TError,
+          Awaited<ReturnType<typeof getCup>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
+ cupId: string,
+    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Kupa lekérése
+ */
+
+export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
+ cupId: string,
+    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCupQueryOptions(cupId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+/**
+ * @summary Kupa átnevezése
+ */
+export const getRenameCupUrl = (cupId: string,) => {
+
+
+  
+
+  return `/api/cups/${cupId}`
+}
+
+export const renameCup = async (cupId: string,
+    updateCupRequest: UpdateCupRequest, options?: RequestInit): Promise<CupResponse> => {
+  
+  return customInstance<CupResponse>(getRenameCupUrl(cupId),
+  {      
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      updateCupRequest,)
+  }
+);}
+  
+
+
+
+export const getRenameCupMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameCup>>, TError,{cupId: string;data: UpdateCupRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof renameCup>>, TError,{cupId: string;data: UpdateCupRequest}, TContext> => {
+
+const mutationKey = ['renameCup'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renameCup>>, {cupId: string;data: UpdateCupRequest}> = (props) => {
+          const {cupId,data} = props ?? {};
+
+          return  renameCup(cupId,data,requestOptions)
+        }
+
+
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenameCupMutationResult = NonNullable<Awaited<ReturnType<typeof renameCup>>>
+    export type RenameCupMutationBody = UpdateCupRequest
+    export type RenameCupMutationError = unknown
+
+    /**
+ * @summary Kupa átnevezése
+ */
+export const useRenameCup = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renameCup>>, TError,{cupId: string;data: UpdateCupRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof renameCup>>,
+        TError,
+        {cupId: string;data: UpdateCupRequest},
+        TContext
+      > => {
+      return useMutation(getRenameCupMutationOptions(options), queryClient);
+    }
+    /**
+ * @summary Kupa törlése
+ */
+export const getDeleteCupUrl = (cupId: string,) => {
+
+
+  
+
+  return `/api/cups/${cupId}`
+}
+
+export const deleteCup = async (cupId: string, options?: RequestInit): Promise<void> => {
+  
+  return customInstance<void>(getDeleteCupUrl(cupId),
+  {      
+    ...options,
+    method: 'DELETE'
+    
+    
+  }
+);}
+  
+
+
+
+export const getDeleteCupMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCup>>, TError,{cupId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCup>>, TError,{cupId: string}, TContext> => {
+
+const mutationKey = ['deleteCup'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCup>>, {cupId: string}> = (props) => {
+          const {cupId} = props ?? {};
+
+          return  deleteCup(cupId,requestOptions)
+        }
+
+
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCupMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCup>>>
+    
+    export type DeleteCupMutationError = unknown
+
+    /**
+ * @summary Kupa törlése
+ */
+export const useDeleteCup = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCup>>, TError,{cupId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCup>>,
+        TError,
+        {cupId: string},
+        TContext
+      > => {
+      return useMutation(getDeleteCupMutationOptions(options), queryClient);
+    }
+    /**
  * @summary Kupacsapat módosítása
  */
 export const getUpdateTeam1Url = (cupId: string,
@@ -412,6 +664,77 @@ export const useRecordScore = <TError = unknown,
         TContext
       > => {
       return useMutation(getRecordScoreMutationOptions(options), queryClient);
+    }
+    /**
+ * @summary Eredmény visszavonása
+ */
+export const getClearScoreUrl = (cupId: string,
+    matchId: string,) => {
+
+
+  
+
+  return `/api/cups/${cupId}/matches/${matchId}/score`
+}
+
+export const clearScore = async (cupId: string,
+    matchId: string, options?: RequestInit): Promise<void> => {
+  
+  return customInstance<void>(getClearScoreUrl(cupId,matchId),
+  {      
+    ...options,
+    method: 'DELETE'
+    
+    
+  }
+);}
+  
+
+
+
+export const getClearScoreMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearScore>>, TError,{cupId: string;matchId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof clearScore>>, TError,{cupId: string;matchId: string}, TContext> => {
+
+const mutationKey = ['clearScore'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clearScore>>, {cupId: string;matchId: string}> = (props) => {
+          const {cupId,matchId} = props ?? {};
+
+          return  clearScore(cupId,matchId,requestOptions)
+        }
+
+
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClearScoreMutationResult = NonNullable<Awaited<ReturnType<typeof clearScore>>>
+    
+    export type ClearScoreMutationError = unknown
+
+    /**
+ * @summary Eredmény visszavonása
+ */
+export const useClearScore = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearScore>>, TError,{cupId: string;matchId: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof clearScore>>,
+        TError,
+        {cupId: string;matchId: string},
+        TContext
+      > => {
+      return useMutation(getClearScoreMutationOptions(options), queryClient);
     }
     /**
  * @summary Valós meccs összekapcsolása
@@ -1108,10 +1431,10 @@ export const useScheduleMatch = <TError = unknown,
       return useMutation(getScheduleMatchMutationOptions(options), queryClient);
     }
     /**
- * @summary Kupa lekérése
+ * @summary Az elemzett meccshez kötött kupameccsek
  */
-export const getGetCupUrl = (cupId: string,
-    params?: GetCupParams,) => {
+export const getGetCupMatchesOfMatchUrl = (matchId: string,
+    params?: GetCupMatchesOfMatchParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -1123,13 +1446,13 @@ export const getGetCupUrl = (cupId: string,
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/cups/${cupId}?${stringifiedParams}` : `/api/cups/${cupId}`
+  return stringifiedParams.length > 0 ? `/api/matches/${matchId}/cup-matches?${stringifiedParams}` : `/api/matches/${matchId}/cup-matches`
 }
 
-export const getCup = async (cupId: string,
-    params?: GetCupParams, options?: RequestInit): Promise<CupResponse> => {
+export const getCupMatchesOfMatch = async (matchId: string,
+    params?: GetCupMatchesOfMatchParams, options?: RequestInit): Promise<MatchCupLinkResponse[]> => {
   
-  return customInstance<CupResponse>(getGetCupUrl(cupId,params),
+  return customInstance<MatchCupLinkResponse[]>(getGetCupMatchesOfMatchUrl(matchId,params),
   {      
     ...options,
     method: 'GET'
@@ -1142,75 +1465,75 @@ export const getCup = async (cupId: string,
 
 
 
-export const getGetCupQueryKey = (cupId: string,
-    params?: GetCupParams,) => {
+export const getGetCupMatchesOfMatchQueryKey = (matchId: string,
+    params?: GetCupMatchesOfMatchParams,) => {
     return [
-    `/api/cups/${cupId}`, ...(params ? [params] : [])
+    `/api/matches/${matchId}/cup-matches`, ...(params ? [params] : [])
     ] as const;
     }
 
     
-export const getGetCupQueryOptions = <TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(cupId: string,
-    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetCupMatchesOfMatchQueryOptions = <TData = Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError = unknown>(matchId: string,
+    params?: GetCupMatchesOfMatchParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetCupQueryKey(cupId,params);
+  const queryKey =  queryOptions?.queryKey ?? getGetCupMatchesOfMatchQueryKey(matchId,params);
 
   
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCup>>> = ({ signal }) => getCup(cupId,params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCupMatchesOfMatch>>> = ({ signal }) => getCupMatchesOfMatch(matchId,params, { signal, ...requestOptions });
 
       
 
       
 
-   return  { queryKey, queryFn, enabled: !!(cupId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, enabled: !!(matchId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
-export type GetCupQueryResult = NonNullable<Awaited<ReturnType<typeof getCup>>>
-export type GetCupQueryError = unknown
+export type GetCupMatchesOfMatchQueryResult = NonNullable<Awaited<ReturnType<typeof getCupMatchesOfMatch>>>
+export type GetCupMatchesOfMatchQueryError = unknown
 
 
-export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
- cupId: string,
-    params: undefined |  GetCupParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>> & Pick<
+export function useGetCupMatchesOfMatch<TData = Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError = unknown>(
+ matchId: string,
+    params: undefined |  GetCupMatchesOfMatchParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getCup>>,
+          Awaited<ReturnType<typeof getCupMatchesOfMatch>>,
           TError,
-          Awaited<ReturnType<typeof getCup>>
+          Awaited<ReturnType<typeof getCupMatchesOfMatch>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
- cupId: string,
-    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>> & Pick<
+export function useGetCupMatchesOfMatch<TData = Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError = unknown>(
+ matchId: string,
+    params?: GetCupMatchesOfMatchParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getCup>>,
+          Awaited<ReturnType<typeof getCupMatchesOfMatch>>,
           TError,
-          Awaited<ReturnType<typeof getCup>>
+          Awaited<ReturnType<typeof getCupMatchesOfMatch>>
         > , 'initialData'
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
- cupId: string,
-    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetCupMatchesOfMatch<TData = Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError = unknown>(
+ matchId: string,
+    params?: GetCupMatchesOfMatchParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Kupa lekérése
+ * @summary Az elemzett meccshez kötött kupameccsek
  */
 
-export function useGetCup<TData = Awaited<ReturnType<typeof getCup>>, TError = unknown>(
- cupId: string,
-    params?: GetCupParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCup>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export function useGetCupMatchesOfMatch<TData = Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError = unknown>(
+ matchId: string,
+    params?: GetCupMatchesOfMatchParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCupMatchesOfMatch>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient 
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetCupQueryOptions(cupId,params,options)
+  const queryOptions = getGetCupMatchesOfMatchQueryOptions(matchId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

@@ -5,8 +5,8 @@
  * OpenAPI spec version: v0
  */
 
-export interface MedicalVerificationRequest {
-  result?: string;
-  validUntil?: string;
-  method?: string;
+export interface MatchCupLinkResponse {
+  cupId?: string;
+  cupName?: string;
+  cupMatchId?: string;
 }

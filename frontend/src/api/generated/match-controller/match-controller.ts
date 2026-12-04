@@ -27,6 +27,7 @@ import type {
   ConfirmCornersRequest,
   GetAllMatchesParams,
   GetClipsParams,
+  GetHlsPlaylistParams,
   InitiateUpload200,
   MatchResponse,
   PageResponseClipResponse,
@@ -37,10 +38,6 @@ import type {
 } from '../model';
 
 import { customInstance } from '../../axiosInstance';
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-      type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
@@ -658,6 +655,113 @@ export function useGetClips<TData = Awaited<ReturnType<typeof getClips>>, TError
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetClipsQueryOptions(matchId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+export const getGetHlsPlaylistUrl = (id: string,
+    params: GetHlsPlaylistParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/matches/${id}/hls/playlist.m3u8?${stringifiedParams}` : `/api/matches/${id}/hls/playlist.m3u8`
+}
+
+export const getHlsPlaylist = async (id: string,
+    params: GetHlsPlaylistParams, options?: RequestInit): Promise<Blob> => {
+  
+  return customInstance<Blob>(getGetHlsPlaylistUrl(id,params),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+  
+
+
+
+
+export const getGetHlsPlaylistQueryKey = (id: string,
+    params?: GetHlsPlaylistParams,) => {
+    return [
+    `/api/matches/${id}/hls/playlist.m3u8`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+    
+export const getGetHlsPlaylistQueryOptions = <TData = Awaited<ReturnType<typeof getHlsPlaylist>>, TError = unknown>(id: string,
+    params: GetHlsPlaylistParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHlsPlaylistQueryKey(id,params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHlsPlaylist>>> = ({ signal }) => getHlsPlaylist(id,params, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHlsPlaylistQueryResult = NonNullable<Awaited<ReturnType<typeof getHlsPlaylist>>>
+export type GetHlsPlaylistQueryError = unknown
+
+
+export function useGetHlsPlaylist<TData = Awaited<ReturnType<typeof getHlsPlaylist>>, TError = unknown>(
+ id: string,
+    params: GetHlsPlaylistParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHlsPlaylist>>,
+          TError,
+          Awaited<ReturnType<typeof getHlsPlaylist>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHlsPlaylist<TData = Awaited<ReturnType<typeof getHlsPlaylist>>, TError = unknown>(
+ id: string,
+    params: GetHlsPlaylistParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHlsPlaylist>>,
+          TError,
+          Awaited<ReturnType<typeof getHlsPlaylist>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHlsPlaylist<TData = Awaited<ReturnType<typeof getHlsPlaylist>>, TError = unknown>(
+ id: string,
+    params: GetHlsPlaylistParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useGetHlsPlaylist<TData = Awaited<ReturnType<typeof getHlsPlaylist>>, TError = unknown>(
+ id: string,
+    params: GetHlsPlaylistParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHlsPlaylist>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHlsPlaylistQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

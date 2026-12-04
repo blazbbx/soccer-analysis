@@ -5,10 +5,10 @@
  * OpenAPI spec version: v0
  */
 
-export type MeViewsResponsePrimaryRole = typeof MeViewsResponsePrimaryRole[keyof typeof MeViewsResponsePrimaryRole];
+export type ListClubsView = typeof ListClubsView[keyof typeof ListClubsView];
 
 
-export const MeViewsResponsePrimaryRole = {
+export const ListClubsView = {
   ADMIN: 'ADMIN',
   PLAYER: 'PLAYER',
   COACH: 'COACH',

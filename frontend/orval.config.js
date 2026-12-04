@@ -35,6 +35,10 @@ module.exports = {
     },
     input: {
       target: 'http://localhost:8080/v3/api-docs',
+      // Only the parts the app calls through the generated client, and the schemas they use (see the transformer).
+      override: {
+        transformer: './orval.transformer.js',
+      },
       // The OpenAPI document needs a signed-in user (SecurityConfig). Run with OPENAPI_TOKEN=<access token of a
       // local dev user>; without it the request goes out anonymously, as before.
       ...(process.env.OPENAPI_TOKEN

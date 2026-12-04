@@ -23,10 +23,13 @@ export interface CreateUserRequest {
    */
   lastName: string;
   /**
-   * @minLength 6
+   * @minLength 10
    * @maxLength 72
    */
   password: string;
-  /** @pattern ADMIN|PLAYER|COACH|FAN */
+  /**
+   * @minLength 1
+   * @pattern ADMIN|PLAYER|COACH|FAN
+   */
   role: string;
 }
