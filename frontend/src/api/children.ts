@@ -122,12 +122,6 @@ export const acceptInviteWithDetails = (
     body: JSON.stringify(body),
   });
 
-export const createChildLoginInvite = (profileId: string) =>
-  customInstance<InviteTokenResponse>(
-    `/api/player-profiles/${profileId}/child-login-invites`,
-    { method: "POST" },
-  );
-
 export interface CreateChildLoginRequest {
   email: string;
   password: string;
