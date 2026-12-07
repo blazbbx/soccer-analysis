@@ -394,6 +394,51 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problemDetail;
     }
 
+    /**
+     * Egy felhasználóra szabott korlát elérése (TooManyRequestsException), például a felhasználónként nyitható
+     * csapatchatek száma. 429 Too Many Requests, Retry-After fejléccel. Nem szerverhiba, ezért stack trace nélkül,
+     * debug szinten naplózza, mert a kliens a korlátnál újra és újra próbálkozik.
+     */
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ProblemDetail> handleTooManyRequests(TooManyRequestsException ex) {
+        String detail = resolveExceptionDetail(ex);
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, detail);
+        problemDetail.setTitle("Too Many Requests");
+        enrichProblemDetail(problemDetail, ex);
+        log.atDebug()
+                .setMessage("Refused at a per-user limit: {}")
+                .addArgument(detail)
+                .addKeyValue("event_type", "PER_USER_LIMIT_EXCEEDED")
+                .addKeyValue("status", HttpStatus.TOO_MANY_REQUESTS.value())
+                .log();
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, "30")
+                .body(problemDetail);
+    }
+
+    /**
+     * A szándékos kapacitáskorlát elérése (CapacityExceededException), például a nyitott csapatchatek felső
+     * határa. 503 Service Unavailable, Retry-After fejléccel. Nem szerverhiba, ezért stack trace nélkül, debug
+     * szinten naplózza: a korlátnál egyszerre sok kliens kap elutasítást, és a hívó helyen egy összesítő sor
+     * jelzi, hány kérés járt így.
+     */
+    @ExceptionHandler(CapacityExceededException.class)
+    public ResponseEntity<ProblemDetail> handleCapacityExceeded(CapacityExceededException ex) {
+        String detail = resolveExceptionDetail(ex);
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, detail);
+        problemDetail.setTitle("Server Busy");
+        enrichProblemDetail(problemDetail, ex);
+        log.atDebug()
+                .setMessage("Refused at a capacity limit: {}")
+                .addArgument(detail)
+                .addKeyValue("event_type", "CAPACITY_EXCEEDED")
+                .addKeyValue("status", HttpStatus.SERVICE_UNAVAILABLE.value())
+                .log();
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "30")
+                .body(problemDetail);
+    }
+
     @Override
     protected ResponseEntity<Object> handleNoResourceFoundException(
             NoResourceFoundException ex,

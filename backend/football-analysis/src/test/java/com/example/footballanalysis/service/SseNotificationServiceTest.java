@@ -1,5 +1,8 @@
 package com.example.footballanalysis.service;
 
+import com.example.footballanalysis.exception.CapacityExceededException;
+import com.example.footballanalysis.exception.ForbiddenException;
+import com.example.footballanalysis.exception.TooManyRequestsException;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.repository.MatchRepository;
@@ -30,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -210,6 +214,171 @@ class SseNotificationServiceTest {
         sseNotificationService.sendTeamHeartbeats();
 
         assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(1);
+    }
+
+    @Test
+    void subscribeToTeamChat_refusesWith503AtTheLimitAndTakesNoPlace() {
+        sseNotificationService.maxOpenTeamChats = 2;
+        UUID teamId = UUID.randomUUID();
+        UUID otherTeam = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(parent(), teamId);
+        sseNotificationService.subscribeToTeamChat(parent(), otherTeam);
+
+        // The limit is for the whole server, not per team.
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(parent(), teamId))
+                .isInstanceOf(CapacityExceededException.class);
+        assertThat(sseNotificationService.openTeamChatConnections()).isEqualTo(2);
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(1);
+    }
+
+    @Test
+    void subscribeToTeamChat_aClosedConnectionGivesItsPlaceBackOnce() {
+        sseNotificationService.maxOpenTeamChats = 1;
+        UUID teamId = UUID.randomUUID();
+
+        SseEmitter dead = sseNotificationService.subscribeToTeamChat(parent(), teamId);
+        dead.complete();
+        // The failed ping removes it. A second round finds nothing to give back again.
+        sseNotificationService.sendTeamHeartbeats();
+        sseNotificationService.sendTeamHeartbeats();
+        assertThat(sseNotificationService.openTeamChatConnections()).isZero();
+
+        sseNotificationService.subscribeToTeamChat(parent(), teamId);
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(parent(), teamId))
+                .isInstanceOf(CapacityExceededException.class);
+        assertThat(sseNotificationService.openTeamChatConnections()).isEqualTo(1);
+    }
+
+    @Test
+    void subscribeToTeamChat_aRevokedConnectionGivesItsPlaceBack() {
+        UUID teamId = UUID.randomUUID();
+        User removed = parent();
+        when(teamRepository.findUserIdsWithChatAccess(eq(teamId), eq(Set.of(removed.getId())))).thenReturn(List.of());
+
+        sseNotificationService.subscribeToTeamChat(removed, teamId);
+        sseNotificationService.sendTeamHeartbeats();
+
+        assertThat(sseNotificationService.openTeamChatConnections()).isZero();
+    }
+
+    @Test
+    void subscribeToTeamChat_withoutAccessTakesNoPlace() {
+        sseNotificationService.maxOpenTeamChats = 1;
+        UUID teamId = UUID.randomUUID();
+        User outsider = parent();
+        doThrow(new ForbiddenException("no access")).when(userAccessService).requireTeamChatAccess(outsider, teamId);
+
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(outsider, teamId))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(sseNotificationService.openTeamChatConnections()).isZero();
+        sseNotificationService.subscribeToTeamChat(parent(), teamId);
+    }
+
+    @Test
+    void teamChatLimit_withoutSettingIsTheLowerOfHalfTheHeapAnd85PercentOfTomcatsConnections() {
+        sseNotificationService.maxOpenTeamChats = 0;
+        long halfHeap = Runtime.getRuntime().maxMemory() / 2 / SseNotificationService.HEAP_PER_TEAM_CHAT_BYTES;
+
+        // Spring Boot's default 8192 connections: 6963 chats at most, the rest stays for the other requests.
+        sseNotificationService.tomcatMaxConnections = 8192;
+        assertThat(sseNotificationService.teamChatLimit()).isEqualTo((int) Math.min(halfHeap, 6963));
+
+        // Few connections: they decide, whatever the heap.
+        sseNotificationService.tomcatMaxConnections = 100;
+        assertThat(sseNotificationService.teamChatLimit()).isEqualTo(85);
+
+        // Raised or unlimited (-1) connections: the heap decides.
+        sseNotificationService.tomcatMaxConnections = Integer.MAX_VALUE;
+        assertThat(sseNotificationService.teamChatLimit()).isEqualTo((int) halfHeap);
+        sseNotificationService.tomcatMaxConnections = -1;
+        assertThat(sseNotificationService.teamChatLimit()).isEqualTo((int) halfHeap);
+    }
+
+    @Test
+    void teamChatLimit_aSettingWins() {
+        sseNotificationService.maxOpenTeamChats = 25;
+        assertThat(sseNotificationService.teamChatLimit()).isEqualTo(25);
+    }
+
+    @Test
+    void subscribeToTeamChat_refusesWith429OverTheUsersLimitAndTakesNoPlace() {
+        sseNotificationService.maxOpenTeamChatsPerUser = 2;
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(member, teamId);
+        // The limit is per user, not per team.
+        sseNotificationService.subscribeToTeamChat(member, UUID.randomUUID());
+
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(member, teamId))
+                .isInstanceOf(TooManyRequestsException.class);
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(2);
+        assertThat(sseNotificationService.openTeamChatConnections()).isEqualTo(2);
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(1);
+    }
+
+    @Test
+    void subscribeToTeamChat_theUsersLimitLeavesOtherUsersAlone() {
+        sseNotificationService.maxOpenTeamChatsPerUser = 1;
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(member, teamId);
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(member, teamId))
+                .isInstanceOf(TooManyRequestsException.class);
+
+        sseNotificationService.subscribeToTeamChat(parent(), teamId);
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(2);
+    }
+
+    @Test
+    void subscribeToTeamChat_aClosedConnectionGivesTheUsersPlaceBackOnce() {
+        sseNotificationService.maxOpenTeamChatsPerUser = 2;
+        UUID teamId = UUID.randomUUID();
+        // Platform admins have the limit too. The heartbeat skips their access check, so only the dead one goes.
+        User admin = admin();
+        when(userAccessService.isAdmin(admin)).thenReturn(true);
+
+        sseNotificationService.subscribeToTeamChat(admin, teamId);
+        SseEmitter dead = sseNotificationService.subscribeToTeamChat(admin, teamId);
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(admin, teamId))
+                .isInstanceOf(TooManyRequestsException.class);
+
+        dead.complete();
+        sseNotificationService.sendTeamHeartbeats();
+        sseNotificationService.sendTeamHeartbeats();
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(admin.getId())).isEqualTo(1);
+
+        sseNotificationService.subscribeToTeamChat(admin, teamId);
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(admin, teamId))
+                .isInstanceOf(TooManyRequestsException.class);
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(admin.getId())).isEqualTo(2);
+    }
+
+    @Test
+    void subscribeToTeamChat_refusedAtTheServersLimitTakesNoPlaceOfTheUser() {
+        sseNotificationService.maxOpenTeamChats = 1;
+        UUID teamId = UUID.randomUUID();
+        User late = parent();
+
+        sseNotificationService.subscribeToTeamChat(parent(), teamId);
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(late, teamId))
+                .isInstanceOf(CapacityExceededException.class);
+
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(late.getId())).isZero();
+    }
+
+    @Test
+    void subscribeToTeamChat_noUsersLimitWhenSetToZero() {
+        sseNotificationService.maxOpenTeamChatsPerUser = 0;
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+
+        for (int i = 0; i < 8; i++) {
+            sseNotificationService.subscribeToTeamChat(member, teamId);
+        }
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(8);
     }
 
     private static User admin() {

@@ -1,5 +1,7 @@
 package com.example.footballanalysis.controller;
 
+import com.example.footballanalysis.exception.CapacityExceededException;
+import com.example.footballanalysis.exception.TooManyRequestsException;
 import com.example.footballanalysis.service.TestHats;
 
 import com.example.footballanalysis.model.db.user.User;
@@ -46,6 +48,7 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -194,6 +197,36 @@ class TeamChatControllerAclWebMvcTest {
         mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach")))
                 .andExpect(status().isOk());
         verify(sseNotificationService).subscribeToTeamChat(coach, teamId);
+    }
+
+    /** At the open chat limit the browser's subscribe (Accept: text/event-stream) gets 503, which it retries. */
+    @Test
+    void subscribe_atTheOpenChatLimit_returns503WithRetryAfter() throws Exception {
+        UUID teamId = UUID.randomUUID();
+        User coach = coach();
+        given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
+        given(sseNotificationService.subscribeToTeamChat(coach, teamId)).willThrow(
+                new CapacityExceededException("error.chat.live_full", null, "Too many team chats are open"));
+
+        mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach"))
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "30"));
+    }
+
+    /** Over one user's own chat limit the subscribe gets 429, which the browser retries the same way. */
+    @Test
+    void subscribe_overTheUsersChatLimit_returns429WithRetryAfter() throws Exception {
+        UUID teamId = UUID.randomUUID();
+        User coach = coach();
+        given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
+        given(sseNotificationService.subscribeToTeamChat(coach, teamId)).willThrow(
+                new TooManyRequestsException("error.chat.too_many_per_user", null, "Too many team chats for this user"));
+
+        mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach"))
+                        .accept(MediaType.TEXT_EVENT_STREAM))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "30"));
     }
 
     private static User coach() {

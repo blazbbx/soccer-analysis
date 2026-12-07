@@ -1,5 +1,9 @@
 server:
   port: 8080 # The port React and MinIO will call
+  tomcat:
+    # Connections Tomcat keeps open at once (Tomcat's default is 8192). Every open team chat holds one, and the chat
+    # limit takes at most 85% of this (app.chat.max-open-connections), so raise it together with the heap for more chats.
+    max-connections: ${SERVER_TOMCAT_MAX_CONNECTIONS:8192}
 
 app:
   # Zone of the Clock bean that stamps travel and parent-invite times.
@@ -35,6 +39,17 @@ app:
   chat:
     # SSE comment (": ping") on every open team chat connection, so proxies (nginx: 60 s) keep it open.
     heartbeat-ms: 25000
+    # Open team chat connections (SSE) at most, on the whole server. Each holds about 120 KB of heap for as long as
+    # it is open, so without a limit enough open chats run the heap out and stop the whole backend. Over the limit a
+    # new chat gets 503 and the client retries with backoff; history, sending and every other page keep working.
+    # 0: derived, the lower of half the heap's worth (512 MB heap: about 2100, 1.5 GB: about 6500) and 85% of
+    # server.tomcat.max-connections (default 8192: 6963), so the other requests keep a place. Raise the heap and the
+    # Tomcat limit and this follows.
+    max-open-connections: ${CHAT_MAX_OPEN_CONNECTIONS:0}
+    # Open team chat connections of one user at most, 0: no such limit. The client opens one per browser tab, for
+    # the chat on screen, so a few tabs and devices fit; over it the new one gets 429 and retries with backoff. Keeps
+    # a script that calls the endpoint in a loop from taking the places of everyone else.
+    max-open-per-user: ${CHAT_MAX_OPEN_PER_USER:5}
   medical:
     # true in docker-compose-deploy.yml: the MinIO secret must not be a dev value and the
     # public endpoint must be https, or new medical files are refused (MedicalStorageGuard).
