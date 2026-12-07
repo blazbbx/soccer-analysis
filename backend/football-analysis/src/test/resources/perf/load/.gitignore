@@ -1,0 +1,5 @@
+# Generated on every setup or run: the realm copy, the users, live tokens and the results.
+perf-realm.json
+users*.json
+tokens*.json
+out*/
