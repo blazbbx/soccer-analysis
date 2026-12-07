@@ -1,6 +1,9 @@
 from dataclasses import dataclass
+from typing import Literal
 
-# Football defaults, used for legacy messages that carry no `pitch` block.
+from soccer_shared.lens_correction import LensCorrection
+
+# Used when the message has no pitch.
 _FOOTBALL_LENGTH_IN_METERS = 105.0
 _FOOTBALL_WIDTH_IN_METERS = 68.0
 _FOOTBALL_GOAL_WIDTH_IN_METERS = 7.32
@@ -8,11 +11,7 @@ _FOOTBALL_GOAL_WIDTH_IN_METERS = 7.32
 
 @dataclass(frozen=True)
 class PitchDimensions:
-    """Real-world size of the pitch a match was played on, in metres.
-
-    The minimap is expressed in these units, so a tracked position of
-    (tx, ty) is a distance in metres from the top-left pitch corner.
-    """
+    """Real-world size of the pitch, in meters."""
 
     length_in_meters: float
     width_in_meters: float
@@ -20,20 +19,59 @@ class PitchDimensions:
 
     @classmethod
     def from_message(cls, pitch_payload: dict | None) -> "PitchDimensions":
-        """Builds the dimensions from the `pitch` block of a video.process message.
-
-        A missing block (or missing keys) falls back to a 105 x 68 m football
-        pitch, so messages from before pitch types existed keep working.
-        """
         pitch_payload = pitch_payload or {}
         return cls(
             length_in_meters=float(
-                pitch_payload.get("lengthInMeters", _FOOTBALL_LENGTH_IN_METERS),
+                pitch_payload.get("lengthInMeters", _FOOTBALL_LENGTH_IN_METERS)
             ),
             width_in_meters=float(
-                pitch_payload.get("widthInMeters", _FOOTBALL_WIDTH_IN_METERS),
+                pitch_payload.get("widthInMeters", _FOOTBALL_WIDTH_IN_METERS)
             ),
             goal_width_in_meters=float(
-                pitch_payload.get("goalWidthInMeters", _FOOTBALL_GOAL_WIDTH_IN_METERS),
+                pitch_payload.get("goalWidthInMeters", _FOOTBALL_GOAL_WIDTH_IN_METERS)
             ),
         )
+
+
+VENUES = ("INDOOR", "OUTDOOR")
+
+
+@dataclass(frozen=True)
+class MatchSettings:
+    match_id: str
+    corners: list[tuple[int, int]]
+    home_color: str
+    away_color: str
+    referee_color: str
+    venue: Literal["INDOOR", "OUTDOOR"]
+    pitch: PitchDimensions
+    lens_correction: LensCorrection
+
+    @classmethod
+    def from_message(cls, message: dict) -> "MatchSettings":
+        """Venue defaults to OUTDOOR, the pitch to a football pitch."""
+        match_id = message.get("matchId", "UNKNOWN")
+
+        venue = message.get("venue") or "OUTDOOR"
+        if venue not in VENUES:
+            msg = f"Unknown venue {venue!r} for matchId={match_id}"
+            raise ValueError(msg)
+
+        return cls(
+            match_id=match_id,
+            corners=[(int(c["x"]), int(c["y"])) for c in message["corners"]],
+            home_color=cls._require_color(message, "homeTeamColor", match_id),
+            away_color=cls._require_color(message, "awayTeamColor", match_id),
+            referee_color=cls._require_color(message, "refereeColor", match_id),
+            venue=venue,
+            pitch=PitchDimensions.from_message(message.get("pitch")),
+            lens_correction=LensCorrection.from_message(message.get("lens")),
+        )
+
+    @staticmethod
+    def _require_color(message: dict, key: str, match_id: str) -> str:
+        value = message.get(key)
+        if not value:
+            msg = f"Missing '{key}' in the message for matchId={match_id}"
+            raise ValueError(msg)
+        return value

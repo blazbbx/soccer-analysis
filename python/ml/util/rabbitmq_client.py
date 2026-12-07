@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 class RabbitMQClient:
     def __init__(self, heartbeat_seconds: int | None = None):
-        """`heartbeat_seconds`: None keeps the broker's value, 0 turns heartbeats off."""
+        """'heartbeat_seconds': None keeps the broker's value, 0 turns heartbeats off."""
         self.credentials = pika.PlainCredentials(
             config.RABBITMQ_USER, config.RABBITMQ_PASS
         )
@@ -30,15 +30,15 @@ class RabbitMQClient:
         while True:
             try:
                 logger.info(
-                    f"[*] Attempting to connect to RabbitMQ at {config.RABBITMQ_HOST}..."
+                    f"Attempting to connect to RabbitMQ at {config.RABBITMQ_HOST}..."
                 )
                 self.connection = pika.BlockingConnection(self.parameters)
                 self.channel = self.connection.channel()
-                logger.info("[*] Successfully connected to RabbitMQ!")
+                logger.info("Successfully connected to RabbitMQ!")
                 break
             except pika.exceptions.AMQPConnectionError:
                 logger.warning(
-                    f"[!] RabbitMQ not ready at {config.RABBITMQ_HOST}. Retrying in 5 seconds..."
+                    f"RabbitMQ not ready at {config.RABBITMQ_HOST}. Retrying in 5 seconds..."
                 )
                 time.sleep(5)
 
@@ -62,5 +62,5 @@ class RabbitMQClient:
         # back as redelivered if the worker stops.
         self.channel.basic_qos(prefetch_count=1)
         self.channel.basic_consume(queue=queue_name, on_message_callback=callback)
-        logger.info(f"[*] Waiting for messages in queue: '{queue_name}'")
+        logger.info(f"Waiting for messages in queue: '{queue_name}'")
         self.channel.start_consuming()

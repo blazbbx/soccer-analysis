@@ -40,8 +40,8 @@ class FieldDetectionPipeline:
             match_id = message["matchId"]
             lens_correction = LensCorrection.from_message(message.get("lens"))
 
-            logger.info(f"[➡] Field detection request for matchId={match_id}")
-            logger.info(f"[*] Lens correction: {lens_correction.describe()}")
+            logger.info(f"Field detection request for matchId={match_id}")
+            logger.info(f"Lens correction: {lens_correction.describe()}")
 
             temp_frame_path = self._extract_frame(video_url, match_id)
             frame = cv2.imread(temp_frame_path)
@@ -64,10 +64,10 @@ class FieldDetectionPipeline:
                     "corners": [{"x": int(x), "y": int(y)} for x, y in corners],
                 },
             )
-            logger.info(f"[⬅] Sent field.detected for matchId={match_id}")
+            logger.info(f"Sent field.detected for matchId={match_id}")
 
         except Exception as e:
-            logger.exception(f"[!] Field detection failed for matchId={match_id}")
+            logger.exception(f"Field detection failed for matchId={match_id}")
             self.rmq.publish(
                 exchange=OUTPUT_EXCHANGE,
                 routing_key=OUTPUT_ROUTING_KEY,
@@ -94,11 +94,11 @@ class FieldDetectionPipeline:
             if duration <= seek_seconds:
                 seek_seconds = duration / 2.0
                 logger.warning(
-                    f"[*] Video shorter than {FRAME_TIMESTAMP_SECONDS}s "
+                    f"Video shorter than {FRAME_TIMESTAMP_SECONDS}s "
                     f"({duration:.1f}s); seeking to midpoint {seek_seconds:.1f}s instead.",
                 )
         except (ffmpeg.Error, KeyError, ValueError) as e:
-            logger.warning(f"[*] ffprobe failed ({e}); proceeding with default seek.")
+            logger.warning(f"ffprobe failed ({e}); proceeding with default seek.")
 
         out_path = os.path.join(
             tempfile.gettempdir(),
@@ -149,7 +149,7 @@ def main():
         level=getattr(logging, config.LOG_LEVEL.upper(), logging.INFO),
         format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
     )
-    logger.info("[*] Booting up Field Detection Pipeline...")
+    logger.info("Booting up Field Detection Pipeline...")
 
     minio_client = MinioClient()
     rmq_client = RabbitMQClient()
