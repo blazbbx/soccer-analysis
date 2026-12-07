@@ -124,6 +124,8 @@ services:
       - "15672:15672"  # Management UI
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      # Raises consumer_timeout so a match that takes hours is not redelivered (see the file).
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-consumer-timeout.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s

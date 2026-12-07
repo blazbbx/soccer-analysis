@@ -28,3 +28,6 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+
+# Model weights are downloaded and verified at image build time (see Dockerfile).
+ml_models/*.pt
