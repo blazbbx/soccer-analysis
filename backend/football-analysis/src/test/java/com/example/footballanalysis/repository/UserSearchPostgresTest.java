@@ -116,6 +116,33 @@ class UserSearchPostgresTest {
         assertThat(plan).contains("ix_users_email_trgm");
     }
 
+    @Test
+    void clubListWithoutSearchHasEveryMemberInNameOrderAndNoOneElse() {
+        String tag = tag();
+        UUID club = insertClub("Klub" + tag);
+        UUID otherClub = insertClub("Másik" + tag);
+        UUID team = insertTeam("U12" + tag, club);
+        UUID otherTeam = insertTeam("U9" + tag, otherClub);
+
+        User coach = insertUser("Bodnár" + tag, "Béla", "bb" + tag + "@example.com");
+        User fan = insertUser("Antal" + tag, "Anna", "aa" + tag + "@example.com");
+        User admin = insertUser("Cseh" + tag, "Cili", "cc" + tag + "@example.com");
+        User outsider = insertUser("Antal" + tag, "Dénes", "ad" + tag + "@example.com");
+        jdbc.update("insert into coach_teams (coach_id, team_id) values (?, ?)", coach.getId(), team);
+        jdbc.update("insert into fan_favorite_teams (fan_id, team_id) values (?, ?)", fan.getId(), team);
+        jdbc.update("insert into club_admins (user_id, club_id) values (?, ?)", admin.getId(), club);
+        jdbc.update("insert into coach_teams (coach_id, team_id) values (?, ?)", outsider.getId(), otherTeam);
+
+        List<UserRepository.ClubMemberRow> first = userRepository.findAllClubMemberPage(club, 2, 0);
+        List<UserRepository.ClubMemberRow> second = userRepository.findAllClubMemberPage(club, 2, 2);
+
+        assertThat(first).extracting(UserRepository.ClubMemberRow::getId).containsExactly(fan.getId(), coach.getId());
+        assertThat(first.get(0).getTotal()).isEqualTo(3L);
+        assertThat(second).extracting(UserRepository.ClubMemberRow::getId).containsExactly(admin.getId());
+        assertThat(userRepository.findAllClubMemberPage(club, 2, 4)).isEmpty();
+        assertThat(userRepository.countAllUsersInClub(club)).isEqualTo(3L);
+    }
+
     private List<UUID> globalIds(String needle) {
         return userRepository.findPageMatching("%" + needle + "%", PageRequest.of(0, 20)).getContent().stream()
                 .map(User::getId)

@@ -137,16 +137,19 @@ public class ClubService {
         userAccessService.requireClubAdmin(actor, clubId);
         // A több szóköz egyre szűkül, hogy a „Kovács  Péter” is illeszkedjen a teljes névre.
         String needle = query == null ? "" : query.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
-        String pattern = needle.isEmpty() ? "%" : "%" + escapeLike(needle) + "%";
-        List<UserRepository.ClubMemberRow> rows = userRepository.findClubMemberPage(
-                clubId,
-                pattern,
-                resolvedSize,
-                (resolvedPage - 1) * resolvedSize);
+        int offset = (resolvedPage - 1) * resolvedSize;
+        // Keresés nélkül a névfeltétel nélküli lekérdezés fut, nem „%” mintával a keresős: annak az általános
+        // terve a teljes users táblát olvasná (lásd UserRepository.findAllClubMemberPage).
+        String pattern = needle.isEmpty() ? null : "%" + escapeLike(needle) + "%";
+        List<UserRepository.ClubMemberRow> rows = pattern == null
+                ? userRepository.findAllClubMemberPage(clubId, resolvedSize, offset)
+                : userRepository.findClubMemberPage(clubId, pattern, resolvedSize, offset);
         if (rows.isEmpty()) {
             // Az üres lapon nincs sor, amiből a darabszám jönne. Az 1. lapnál ez 0 találat,
             // későbbi lapnál túllapozás, ott külön számolunk, hogy a kliens visszaléphessen.
-            long total = resolvedPage == 1 ? 0 : userRepository.countUsersInClub(clubId, pattern);
+            long total = resolvedPage == 1 ? 0
+                    : pattern == null ? userRepository.countAllUsersInClub(clubId)
+                    : userRepository.countUsersInClub(clubId, pattern);
             return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, total);
         }
         long total = rows.get(0).getTotal();

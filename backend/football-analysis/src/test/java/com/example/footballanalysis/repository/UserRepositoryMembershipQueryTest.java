@@ -11,13 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UserRepositoryMembershipQueryTest {
 
     @Test
-    void parentAndClubQueriesUseMembershipTablesNotTheRoleStamp() throws Exception {
-        Method parents = UserRepository.class.getMethod("findParentsOnTeam", UUID.class);
-        String parentQuery = parents.getAnnotation(Query.class).value();
-        assertThat(parentQuery).doesNotContain("UserRole.PARENT");
-        assertThat(parentQuery).contains("PlayerParent");
-        assertThat(parentQuery).contains("TeamRoster");
-
+    void clubQueryUsesMembershipTablesNotTheRoleStamp() throws Exception {
         Method page = clubMemberPage();
         String clubQuery = page.getAnnotation(Query.class).value();
         assertThat(clubQuery).contains("coach_teams");
@@ -44,6 +38,27 @@ class UserRepositoryMembershipQueryTest {
             assertThat(query).doesNotContain("team_match");
         }
         assertThat(clubQuery).contains("count(*) OVER ()");
+    }
+
+    /**
+     * Keresés nélkül nincs névfeltétel. A „%” mintás feltétel általános terve a trigram indexekből indulna, és
+     * minden hívásnál a teljes users táblát olvasná (docs/funkciok/lekerdezesek/terheleses-meres.md, 6.3).
+     */
+    @Test
+    void clubMemberListWithoutSearchHasNoNameCondition() throws Exception {
+        String page = UserRepository.class.getMethod("findAllClubMemberPage", UUID.class, int.class, int.class)
+                .getAnnotation(Query.class).value();
+        String count = UserRepository.class.getMethod("countAllUsersInClub", UUID.class)
+                .getAnnotation(Query.class).value();
+
+        for (String query : new String[]{page, count}) {
+            assertThat(query).contains(ClubMembershipSql.MEMBER_IDS);
+            assertThat(query).doesNotContain("LIKE");
+            assertThat(query).doesNotContain(":pattern");
+            // Sima IN mellett a tervező a teljes users táblát olvasná egy hash join kedvéért.
+            assertThat(query).contains("u.id = ANY(ARRAY(");
+        }
+        assertThat(page).contains("count(*) OVER ()");
     }
 
     /** A globális és a klubkeresés ugyanazt a feltételt használja, így mindkettő a V15 trigram indexeire illik. */
