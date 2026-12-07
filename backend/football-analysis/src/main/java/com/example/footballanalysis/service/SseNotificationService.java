@@ -7,7 +7,6 @@ import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.repository.MatchRepository;
 import com.example.footballanalysis.repository.TeamRepository;
-import com.example.footballanalysis.repository.UserRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
@@ -40,7 +39,6 @@ public class SseNotificationService {
     private static final Logger log = LoggerFactory.getLogger(SseNotificationService.class);
 
     private final MatchRepository matchRepository;
-    private final UserRepository userRepository;
     private final UserAccessService userAccessService;
     private final TeamRepository teamRepository;
     private final ObjectMapper objectMapper;

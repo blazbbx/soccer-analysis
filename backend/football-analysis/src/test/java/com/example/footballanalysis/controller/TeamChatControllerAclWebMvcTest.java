@@ -10,7 +10,6 @@ import com.example.footballanalysis.config.SecurityConfig;
 import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.model.db.user.UserRole;
-import com.example.footballanalysis.model.responses.ChatHistoryResponse;
 import com.example.footballanalysis.model.responses.ChatMessageResponse;
 import com.example.footballanalysis.model.responses.ChatSharedClipResponse;
 import com.example.footballanalysis.model.responses.ChatClipSummary;

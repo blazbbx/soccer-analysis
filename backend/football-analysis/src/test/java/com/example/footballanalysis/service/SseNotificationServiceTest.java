@@ -7,7 +7,6 @@ import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.repository.MatchRepository;
 import com.example.footballanalysis.repository.TeamRepository;
-import com.example.footballanalysis.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,7 +43,6 @@ import static org.mockito.Mockito.when;
 class SseNotificationServiceTest {
 
     @Mock private MatchRepository matchRepository;
-    @Mock private UserRepository userRepository;
     @Mock private UserAccessService userAccessService;
     @Mock private TeamRepository teamRepository;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
@@ -69,7 +67,6 @@ class SseNotificationServiceTest {
 
         verify(userAccessService).requireTeamChatAccess(admin, teamId);
         verify(userAccessService, never()).hasTeamAccess(any(), any());
-        verify(userRepository, never()).findById(any());
     }
 
     @Test
@@ -94,7 +91,7 @@ class SseNotificationServiceTest {
         Deque<SseEmitter> next = new ArrayDeque<>(List.of(slow, fast));
         // The real executor (virtual threads), and emitters standing in for a client that stops reading and one that reads.
         SseNotificationService service = new SseNotificationService(
-                matchRepository, userRepository, userAccessService, teamRepository, objectMapper) {
+                matchRepository, userAccessService, teamRepository, objectMapper) {
             @Override
             SseEmitter newTeamChatEmitter() {
                 return next.poll();

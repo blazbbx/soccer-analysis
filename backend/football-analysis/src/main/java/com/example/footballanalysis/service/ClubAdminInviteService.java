@@ -1,6 +1,5 @@
 package com.example.footballanalysis.service;
 
-import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.exception.FieldConflictException;
 import com.example.footballanalysis.exception.NotFoundException;

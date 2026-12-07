@@ -8,13 +8,9 @@ import com.example.footballanalysis.model.db.HomeworkQuestionKind;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.requests.CommentRequest;
 import com.example.footballanalysis.model.requests.HomeworkAnswerRequest;
-import com.example.footballanalysis.model.requests.PublishHomeworkRequest;
 import com.example.footballanalysis.model.requests.ReturnAssignmentRequest;
 import com.example.footballanalysis.model.requests.ReviewAssignmentRequest;
-import com.example.footballanalysis.model.db.HomeworkItemType;
-import com.example.footballanalysis.model.requests.HomeworkItemRequest;
 import com.example.footballanalysis.model.requests.UpsertHomeworkRequest;
-import com.example.footballanalysis.model.requests.SubmitAssignmentRequest;
 import com.example.footballanalysis.model.responses.AssignmentResponse;
 import com.example.footballanalysis.model.responses.HomeworkDetailResponse;
 import com.example.footballanalysis.model.responses.HomeworkSummaryCountsResponse;
@@ -22,7 +18,6 @@ import com.example.footballanalysis.model.responses.MyHomeworkResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -561,7 +556,7 @@ class HomeworkAssignmentTest extends HomeworkPostgresTestBase {
         UUID accepted = submitted(anna);
         review(accepted, coach);
         UUID waiting = submitted(anna);
-        HomeworkDetailResponse draft = homeworkService.create(teamId, new com.example.footballanalysis.model.requests.UpsertHomeworkRequest(
+        HomeworkDetailResponse draft = homeworkService.create(teamId, new UpsertHomeworkRequest(
                 "T", null, null, null, List.of(), false, List.of(anna), null), coach);
         clock.set(NOW.plusDays(1));
 

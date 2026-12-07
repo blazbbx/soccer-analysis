@@ -1,7 +1,6 @@
 package com.example.footballanalysis.controller;
 
 import com.example.footballanalysis.config.SecurityConfig;
-import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.UpdateUserRequest;
 import com.example.footballanalysis.model.responses.UserResponse;
 import com.example.footballanalysis.service.UserRegistrationService;

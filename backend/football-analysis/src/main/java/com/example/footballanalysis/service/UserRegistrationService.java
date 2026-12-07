@@ -32,7 +32,6 @@ public class UserRegistrationService {
 
     private final UserRepository userRepository;
     private final TeamInviteRepository teamInviteRepository;
-    private final TeamService teamService;
     private final KeycloakUserAdminService keycloakUserAdminService;
     private final AuditEventService auditEventService;
     private final PlayerProfileRepository playerProfileRepository;

@@ -3,7 +3,6 @@ package com.example.footballanalysis.service;
 import com.example.footballanalysis.model.db.user.User;
 
 import com.example.footballanalysis.model.db.Club;
-import com.example.footballanalysis.model.db.MedicalCertificate;
 import com.example.footballanalysis.model.db.MedicalEvidence;
 import com.example.footballanalysis.model.db.MedicalMode;
 import com.example.footballanalysis.model.db.MedicalSubmitterRole;

@@ -40,6 +40,9 @@ public class KeycloakConfig {
      * The same client Keycloak builds by default (its JSON provider included), with time limits added.
      * Without them a Keycloak that accepts the connection but never answers would hold the calling request.
      */
+    // ClientBuilderWrapper is deprecated in the admin client, but it is still what KeycloakBuilder uses for its default
+    // client, so keeping it gives the same client with only the time limits added.
+    @SuppressWarnings("deprecation")
     static Client httpClient(long connectTimeoutMs, long readTimeoutMs) {
         return ClientBuilderWrapper.create(null, false)
             .register(JacksonProvider.class, 100)

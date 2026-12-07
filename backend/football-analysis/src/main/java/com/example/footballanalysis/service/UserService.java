@@ -9,7 +9,6 @@ import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.exception.UnauthorizedException;
 import com.example.footballanalysis.model.db.Club;
 import com.example.footballanalysis.model.db.ClubAdminMembership;
-import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.db.user.*;
 import com.example.footballanalysis.model.requests.CreateUserRequest;
@@ -36,7 +35,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 

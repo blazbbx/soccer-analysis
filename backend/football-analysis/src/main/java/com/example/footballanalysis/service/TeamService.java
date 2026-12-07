@@ -51,7 +51,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Comparator;
@@ -536,7 +535,7 @@ public class TeamService {
 
     @Transactional
     public void removePlayerFromTeam(UUID teamId, UUID profileId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
         // Publishing homework takes the same lock before it reads the roster, so a new assignment cannot slip past this.
         teamRepository.findByIdForUpdate(teamId);
@@ -591,7 +590,7 @@ public class TeamService {
 
     @Transactional
     public void removeCoachFromTeam(UUID teamId, UUID coachId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
 
         userRepository.findById(coachId).orElseThrow(() -> new NotFoundException(
@@ -639,7 +638,7 @@ public class TeamService {
 
      @Transactional
      public void removeFanFromTeam(UUID teamId, UUID fanId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
 
         userRepository.findById(fanId).orElseThrow(() -> new NotFoundException(
@@ -845,10 +844,6 @@ public class TeamService {
         }
         Club club = team.getClub();
         return userAccessService.isClubAdmin(actor, club != null ? club.getId() : null);
-    }
-
-    private TeamResponse toResponse(Team team) {
-        return toResponse(team, true);
     }
 
     private TeamResponse toResponse(Team team, boolean includeContactDetails) {

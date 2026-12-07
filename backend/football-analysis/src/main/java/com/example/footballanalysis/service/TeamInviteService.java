@@ -529,18 +529,6 @@ public class TeamInviteService {
         return fromRole;
     }
 
-    /**
-     * Megkeres egy aktív (nem lejárt) meghívót a token alapján.
-     *
-     * @param token A meghívó tokenje.
-     * @return A megtalált és aktív TeamInvite entitás.
-     * @throws NotFoundException Ha a meghívó nem található.
-     * @throws ConflictException Ha a meghívó lejárt.
-     */
-    private TeamInvite findActiveInvite(String token) {
-        return findReadableInvite(token);
-    }
-
     private TeamInvite findReadableInvite(String token) {
         TeamInvite invite = teamInviteRepository.findByToken(token)
                 .orElseThrow(() -> new NotFoundException("error.team.invite.not_found", new Object[0], "Invite not found."));

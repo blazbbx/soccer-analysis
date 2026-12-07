@@ -20,7 +20,6 @@ import com.example.footballanalysis.repository.ClipRepository;
 import com.example.footballanalysis.repository.PlayerParentRepository;
 import com.example.footballanalysis.repository.TeamMessageRepository;
 import com.example.footballanalysis.repository.TeamRepository;
-import com.example.footballanalysis.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -47,7 +46,6 @@ public class ChatService {
 
     private final TeamMessageRepository teamMessageRepository;
     private final TeamRepository teamRepository;
-    private final UserRepository userRepository;
     private final UserAccessService userAccessService;
     private final SseNotificationService sseNotificationService;
     private final PlayerParentRepository playerParentRepository;

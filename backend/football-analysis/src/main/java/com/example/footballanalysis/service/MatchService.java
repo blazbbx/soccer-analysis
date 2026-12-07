@@ -57,8 +57,6 @@ public class MatchService {
     private final UserAccessService userAccessService;
     private final ObjectMapper objectMapper;
     private final S3Client s3Client;
-    private final PlayerProfileRepository playerProfileRepository;
-    private final PlayerParentRepository playerParentRepository;
     private final MatchMediaUrls matchMediaUrls;
 
     @org.springframework.beans.factory.annotation.Value("${minio.buckets.tracking-data}")

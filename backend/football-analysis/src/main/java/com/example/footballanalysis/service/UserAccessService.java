@@ -3,7 +3,6 @@ package com.example.footballanalysis.service;
 import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.exception.UnauthorizedException;
-import com.example.footballanalysis.model.db.ClubAdminMembership;
 import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.*;

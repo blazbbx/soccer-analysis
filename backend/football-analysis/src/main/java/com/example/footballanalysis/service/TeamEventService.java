@@ -52,7 +52,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -437,7 +436,7 @@ public class TeamEventService {
         }
         // Lock order: profile, then offer. The seat is read only after both locks.
         lockProfile(playerProfileId);
-        RideOffer offer = lockOffer(eventId, offerId);
+        lockOffer(eventId, offerId);
         RideSeat seat = rideSeatRepository.findByEventAndProfile(eventId, playerProfileId).orElse(null);
         if (seat == null || seat.getOffer() == null || !offerId.equals(seat.getOffer().getId())) {
             throw rideNotFound(offerId);

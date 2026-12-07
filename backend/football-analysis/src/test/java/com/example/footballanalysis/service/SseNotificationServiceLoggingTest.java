@@ -1,12 +1,7 @@
 package com.example.footballanalysis.service;
 
-import ch.qos.logback.classic.Level;
-import com.example.footballanalysis.testsupport.LogCaptureSession;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("SseNotificationService log tesztek")
 class SseNotificationServiceLoggingTest {
