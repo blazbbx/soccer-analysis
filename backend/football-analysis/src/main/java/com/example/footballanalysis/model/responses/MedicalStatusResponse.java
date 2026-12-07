@@ -71,8 +71,4 @@ public record MedicalStatusResponse(
     public static MedicalStatusResponse notRequired() {
         return builder().required(false).build();
     }
-
-    public MedicalStatusResponse withProfileId(UUID id) {
-        return toBuilder().profileId(id).build();
-    }
 }

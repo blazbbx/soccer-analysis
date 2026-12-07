@@ -32,24 +32,6 @@ public interface RideSeatRepository extends JpaRepository<RideSeat, UUID> {
 
     List<RideSeat> findByOffer_Id(UUID offerId);
 
-    @Query("""
-            select count(seat) from RideSeat seat
-            where seat.offer.id = :offerId
-              and seat.playerProfile.id in (
-                  select roster.playerProfile.id from TeamRoster roster where roster.team.id = :teamId
-              )
-              and exists (
-                  select 1 from Attendance attendance
-                  where attendance.event.id = :eventId
-                    and attendance.playerProfile.id = seat.playerProfile.id
-                    and attendance.status = com.example.footballanalysis.model.db.AttendanceStatus.GOING
-              )
-            """)
-    long countGoingSeatsOnRoster(
-            @Param("offerId") UUID offerId,
-            @Param("eventId") UUID eventId,
-            @Param("teamId") UUID teamId);
-
     // The offer is joined by (id, event_id), not its primary key, so Hibernate cannot take it from the
     // persistence context and would load it once per seat. Fetch it here.
     @Query("""

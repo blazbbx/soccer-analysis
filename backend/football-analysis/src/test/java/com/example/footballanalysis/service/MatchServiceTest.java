@@ -497,7 +497,7 @@ class MatchServiceTest {
                 .isInstanceOf(BadRequestException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test
@@ -517,7 +517,7 @@ class MatchServiceTest {
                 .isInstanceOf(NotFoundException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test
@@ -537,7 +537,7 @@ class MatchServiceTest {
                 .isInstanceOf(NotFoundException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test

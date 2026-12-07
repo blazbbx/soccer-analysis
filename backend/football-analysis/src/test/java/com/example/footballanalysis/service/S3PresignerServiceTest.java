@@ -52,7 +52,7 @@ class S3PresignerServiceTest {
         when(presignedPut.url()).thenReturn(URI.create("http://localhost:9000/clips/a.webm").toURL());
         when(publicPresigner.presignPutObject(any(PutObjectPresignRequest.class))).thenReturn(presignedPut);
 
-        assertThat(service.generateClipUploadUrl("a.webm", "video/webm"))
+        assertThat(service.generateClipUploadUrl("a.webm", "video/webm", 1000L))
                 .isEqualTo("http://localhost:9000/clips/a.webm");
         verify(publicPresigner).presignPutObject(any(PutObjectPresignRequest.class));
     }
@@ -107,10 +107,10 @@ class S3PresignerServiceTest {
     }
 
     @Test
-    void generateUploadUrl_wrapsSdkFailure() {
+    void generateRawVideoUploadUrl_wrapsSdkFailure() {
         when(publicPresigner.presignPutObject(any(PutObjectPresignRequest.class))).thenThrow(new RuntimeException("minio down"));
 
-        assertThatThrownBy(() -> service.generateUploadUrl("file.mp4"))
+        assertThatThrownBy(() -> service.generateRawVideoUploadUrl("file.mp4", 1000L))
                 .isInstanceOf(ExternalServiceException.class);
     }
 

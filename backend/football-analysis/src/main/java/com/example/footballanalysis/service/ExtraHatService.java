@@ -14,8 +14,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.util.EnumSet;
-import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -144,15 +142,5 @@ public class ExtraHatService {
                     new Object[0],
                     "This account already has another role on this team.");
         }
-    }
-
-    Set<UserRole> hatsOf(User actor) {
-        Set<UserRole> hats = EnumSet.noneOf(UserRole.class);
-        for (UserRole role : UserRole.values()) {
-            if (userAccessService.hasHat(actor, role)) {
-                hats.add(role);
-            }
-        }
-        return hats;
     }
 }

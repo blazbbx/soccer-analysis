@@ -32,9 +32,6 @@ public interface MatchRepository extends JpaRepository<Match, UUID> {
     @Query("select m.id from Match m where m.overallStatus = :status and m.statusChangedAt < :before")
     List<UUID> findIdsInStatusSince(@Param("status") String status, @Param("before") java.time.LocalDateTime before);
 
-    @EntityGraph(attributePaths = {"homeTeam", "awayTeam", "uploadedBy"})
-    Optional<Match> findBySavedMinioFileName(String savedMinioFileName);
-
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Match m where m.savedMinioFileName = :name")
     Optional<Match> findBySavedMinioFileNameForUpdate(@Param("name") String name);

@@ -1083,7 +1083,6 @@ class TeamEventServiceTest {
         assertThat(response.summary().seatsTotal()).isEqualTo(2);
         assertThat(response.summary().capacityGap()).isEqualTo(1);
         assertThat(response.rides()).singleElement().satisfies(ride -> assertThat(ride.seatsTaken()).isEqualTo(1));
-        verify(rideSeatRepository, never()).countGoingSeatsOnRoster(any(), any(), any());
     }
 
     @Test

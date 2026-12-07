@@ -128,10 +128,6 @@ public class TravelAccess {
         return isLinkedPlayer(actor, profile);
     }
 
-    public List<PlayerProfile> callerProfiles(User actor, UUID teamId, List<PlayerProfile> roster) {
-        return callerProfiles(actor, teamId, roster, parentLinks(actor, teamId));
-    }
-
     /** {@code links} comes from {@link #parentLinks}, which is already empty without the PARENT hat. */
     List<PlayerProfile> callerProfiles(User actor, UUID teamId, List<PlayerProfile> roster, List<PlayerParent> links) {
         if (actor == null || actor.getId() == null) {
