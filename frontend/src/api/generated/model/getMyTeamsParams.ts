@@ -7,5 +7,5 @@
 import type { GetMyTeamsRole } from './getMyTeamsRole';
 
 export type GetMyTeamsParams = {
-role: GetMyTeamsRole;
+view: GetMyTeamsRole;
 };

@@ -7,7 +7,7 @@
 import type { ListCatalogRole } from './listCatalogRole';
 
 export type ListCatalogParams = {
-role: ListCatalogRole;
+view: ListCatalogRole;
 q?: string;
 page?: number;
 size?: number;

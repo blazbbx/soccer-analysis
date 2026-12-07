@@ -90,7 +90,7 @@ class TeamControllerWebMvcTest {
                 new TeamResponse(teamId, "Arsenal", "ARS", null, null, null, List.of(), List.of(), List.of(), List.of())
         ));
 
-        mockMvc.perform(get("/api/teams/me").param("role", "COACH")
+        mockMvc.perform(get("/api/teams/me").param("view", "COACH")
                         .with(jwt().jwt(this::jwtForCoach)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(teamId.toString()))
@@ -110,7 +110,7 @@ class TeamControllerWebMvcTest {
                 3
         ));
 
-        mockMvc.perform(get("/api/teams/catalog").param("role", "ADMIN").param("q", "u19")
+        mockMvc.perform(get("/api/teams/catalog").param("view", "ADMIN").param("q", "u19")
                         .param("page", "2").param("size", "20")
                         .with(jwt().jwt(this::jwtForCoach)))
                 .andExpect(status().isOk())

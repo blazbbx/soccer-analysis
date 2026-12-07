@@ -41,8 +41,8 @@ public class TeamController {
      */
     @GetMapping({"", "/me"})
     public ResponseEntity<List<TeamResponse>> getMyTeams(@AuthenticationPrincipal Jwt jwt,
-                                                          @RequestParam UserRole role) {
-        return ResponseEntity.ok(teamService.getMyTeams(jwt, role));
+                                                          @RequestParam UserRole view) {
+        return ResponseEntity.ok(teamService.getMyTeams(jwt, view));
     }
 
     /**
@@ -51,11 +51,11 @@ public class TeamController {
      */
     @GetMapping("/catalog")
     public ResponseEntity<TeamCatalogResponse> listCatalog(@AuthenticationPrincipal Jwt jwt,
-                                                            @RequestParam UserRole role,
+                                                            @RequestParam UserRole view,
                                                             @RequestParam(required = false) String q,
                                                             @RequestParam(name = "page", required = false) Integer page,
                                                             @RequestParam(name = "size", required = false) Integer size) {
-        return ResponseEntity.ok(teamService.listCatalog(jwt, role, q, page, size));
+        return ResponseEntity.ok(teamService.listCatalog(jwt, view, q, page, size));
     }
 
     /**
