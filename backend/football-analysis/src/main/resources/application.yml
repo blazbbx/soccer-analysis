@@ -1,9 +1,73 @@
 server:
   port: 8080 # The port React and MinIO will call
 
+app:
+  # Zone of the Clock bean that stamps travel and parent-invite times.
+  # Deadlines are stored and shown. They do not close the Lejutás board.
+  time-zone: ${APP_TIME_ZONE:Europe/Budapest}
+  upload:
+    # Upper limits for the presigned uploads. The browser declares the size, the backend checks it
+    # against these and signs it into the URL, so MinIO refuses a larger file.
+    max-video-bytes: ${MAX_VIDEO_UPLOAD_BYTES:16106127360}   # 15 GiB raw match video
+    max-clip-overlay-bytes: 2147483648                         # 2 GiB drawn overlay (webm)
+    max-clip-audio-bytes: 536870912                            # 512 MiB voice-over (webm)
+    max-clip-timeline-bytes: 5242880                           # 5 MiB timeline.json
+  processing:
+    watchdog:
+      # Fails matches and clip renders a worker never finished (ProcessingWatchdog): a worker acks its
+      # message before the work, so a crash leaves them waiting forever. Checked every 10 minutes.
+      uploading-hours: 24      # the browser upload never finished
+      preprocessing-hours: 2   # field detection
+      processing-hours: 12     # tracking + HLS encoding
+      render-hours: 2          # clip render
+  media:
+    # The stream and field-detection buckets are private (MatchMediaUrls). The match response carries a
+    # playlist URL with a token; the playlist endpoint signs every segment.
+    playlist-token-minutes: 60    # how long the playlist link in a match response opens
+    segment-url-minutes: 240      # how long a loaded playlist plays: longer than a full match
+    image-url-minutes: 120        # field detection image, while the user picks the corners
+  initial-admin:
+    # First platform admin, created in Keycloak on startup when both are set and no admin exists yet
+    # (InitialAdminBootstrap). Keycloak asks for a new password at the first login. Empty locally:
+    # there the test users of keycloak-config-dev are imported.
+    email: ${INITIAL_ADMIN_EMAIL:}
+    password: ${INITIAL_ADMIN_PASSWORD:}
+  chat:
+    # SSE comment (": ping") on every open team chat connection, so proxies (nginx: 60 s) keep it open.
+    heartbeat-ms: 25000
+  medical:
+    # true in docker-compose-deploy.yml: the MinIO secret must not be a dev value and the
+    # public endpoint must be https, or new medical files are refused (MedicalStorageGuard).
+    # Encryption and versioning of the medical bucket are checked in both modes.
+    strict-storage: ${MEDICAL_STRICT_STORAGE:false}
+    # The data processing agreement (J5) and the privacy notice template (J4) of
+    # docs/sportorvosi-jogszeruseg.md. Empty until the approved text exists: while the version is
+    # empty no club can accept it, so no club is ready and collection cannot be turned on.
+    # A new version needs a new document, and every club has to accept it again.
+    dpa-version: ${MEDICAL_DPA_VERSION:}
+    dpa-document-url: ${MEDICAL_DPA_DOCUMENT_URL:}
+    notice-template-url: ${MEDICAL_NOTICE_TEMPLATE_URL:}
+    # Sport medical audit rows (MEDICAL_ event types) and break-glass rows are deleted after this many
+    # years (J9 of docs/sportorvosi-jogszeruseg.md decides it). Never shorter in effect than the longest
+    # club history retention: the cleanup takes the larger of the two.
+    audit-retention-years: ${MEDICAL_AUDIT_RETENTION_YEARS:3}
+
 spring:
   application:
     name: football-analysis
+
+  # @Scheduled jobs (team chat heartbeat, processing watchdog, nightly medical cleanup) each get a
+  # thread, so a long heartbeat round over many chat connections does not hold up the others.
+  task:
+    scheduling:
+      pool:
+        size: 3
+
+  # The only multipart upload is a club's privacy notice PDF (at most 5 MiB).
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
 
   # 1. PostgreSQL Connection
   datasource:
@@ -26,19 +90,30 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: update # Automatically creates/updates your DB tables based on Java classes
-    show-sql: false # Structured SQL logging is configured below so output stays valid JSON
+      ddl-auto: validate
+    show-sql: false
     properties:
       hibernate:
         format_sql: true
         default_batch_fetch_size: 50
+        order_inserts: true
+        order_updates: true
+        # Event times are LocalDateTime in the club's zone; keep JDBC on the same zone as app.time-zone.
+        jdbc:
+          batch_size: 50
+          time_zone: ${APP_TIME_ZONE:Europe/Budapest}
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
 
   # 2. RabbitMQ Connection
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: 5672
-    username: admin
-    password: password
+    username: ${RABBITMQ_USERNAME:${SPRING_RABBITMQ_USERNAME:admin}}
+    password: ${RABBITMQ_PASSWORD:${SPRING_RABBITMQ_PASSWORD:password}}
 
 # 3. Custom MinIO Configuration
 # We create our own namespace here, which we will read into Java later
@@ -47,13 +122,22 @@ minio:
   # `MINIO_PUBLIC_ENDPOINT` lets prod override the full URL (scheme + host +
   # optional port) — e.g. `https://minio.kixify.hu`. The two-var fallback
   # below is kept so dev compose stays a single host/port tweak.
-  public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://${MINIO_PUBLIC_HOST:localhost}:9000}
-  access-key: SPRING_BOOT_USER
-  secret-key: SuperSecretKey123 # TODO security: move to env var, ${MINIO_SECRET_KEY}
+  public-endpoint: ${MINIO_PUBLIC_ENDPOINT:http://${MINIO_PUBLIC_HOST:localhost}:${MINIO_PUBLIC_PORT:9000}}
+  access-key: ${MINIO_ACCESS_KEY:SPRING_BOOT_USER}
+  # Dev only, the same value docker-compose.yml hands to minio-setup.sh. A deploy sets its own.
+  secret-key: ${MINIO_SECRET_KEY:dev-only-medical-app-secret}
+  webhook:
+    authorization: ${MINIO_WEBHOOK_AUTHORIZATION:Bearer dev-minio-webhook-token}
   buckets:
     raw-videos: raw-videos
     tracking-data: tracking-data
     clips: clips
+    hls-streams: hls-streams
+    field-detection: field-detection
+    # Sport medical certificates. Private, no anonymous access and no webhook.
+    medical-docs: medical-docs
+    # The clubs' sport medical privacy notices. Private and encrypted like medical-docs.
+    club-documents: club-documents
 
 idp:
   provider: keycloak
@@ -64,45 +148,343 @@ idp:
     principal-attribute: "sub"
     admin-client:
       id: "football-admin-client"
-      secret: "M4Yl0gIvqOL02OSfB6eHgkM9NNersMHH" # TODO security: move to env var, ${KEYCLOAK_ADMIN_CLIENT_SECRET}
+      # Dev-only default, the value docker-compose.yml gives the local Keycloak. The prod profile has no default.
+      secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET:M4Yl0gIvqOL02OSfB6eHgkM9NNersMHH}
   route-permissions: # Itt meg tudod adni a role-okat, amik az egyes endpointokhoz kellenek
         # Team Invites
-    - path: /api/team-invites/*/invites
-      roles: [admin, coach, player]
-    - path: /api/team-invites/*/accept
-      roles: [admin, coach, player, fan]
     - path: /api/team-invites/*
-      roles: [admin, coach, player, fan]
+      method: GET
+      roles: []
+    - path: /api/me/views
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/me/children
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/child-login-invites
+      method: POST
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/child-login
+      method: POST
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/parent-invites
+      method: POST
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/parent-invites
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/parent-invites/*
+      method: DELETE
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/player-profiles/*/child-login
+      method: DELETE
+      roles: [admin, club_admin]
+    - path: /api/player-profiles/*/ride-offer-right
+      method: PUT
+      roles: [parent]
+    # Sport medical. Longer paths first. The service checks the parent row, the club and team switch,
+    # and the child's upload right. Coaches only read dates; fans are on none of these routes.
+    # The platform admin has no medical view: it reads only through admin-access, with a reason, and the
+    # club's settings are written only by the club's own admins (docs/sportorvosi-jogszeruseg.md).
+    # The coach uploads only where the file is asked for; the service checks that.
+    - path: /api/player-profiles/*/medical-certificates/*/complete
+      method: POST
+      roles: [admin, club_admin, coach, parent, player]
+    # Sharing the current certificate with one more club: only the family side (parent, adult player, child with the
+    # upload right), never a club; the service checks that.
+    - path: /api/player-profiles/*/medical-certificates/*/share
+      method: POST
+      roles: [parent, player]
+    # The coach reaches the file only where its club allows it; the service checks that.
+    - path: /api/player-profiles/*/medical-certificates/*/file
+      method: GET
+      roles: [admin, club_admin, coach, parent, player]
+    - path: /api/player-profiles/*/medical-certificates/*
+      method: DELETE
+      roles: [admin, club_admin, parent, player]
+    - path: /api/player-profiles/*/medical-certificates
+      method: POST
+      roles: [admin, club_admin, coach, parent, player]
+    - path: /api/player-profiles/*/medical/admin-access
+      method: POST
+      roles: [admin]
+    - path: /api/player-profiles/*/medical/admin-withdrawal
+      method: POST
+      roles: [admin]
+    # Verification and in-person entry: the club admin and the coach. The parent, the player and the platform admin not.
+    - path: /api/player-profiles/*/medical/verification
+      method: POST
+      roles: [club_admin, coach]
+    - path: /api/player-profiles/*/medical/verification
+      method: DELETE
+      roles: [club_admin, coach]
+    - path: /api/player-profiles/*/medical/rejection
+      method: POST
+      roles: [club_admin, coach]
+    - path: /api/player-profiles/*/medical/date-correction
+      method: POST
+      roles: [club_admin, coach]
+    - path: /api/player-profiles/*/medical/in-person
+      method: POST
+      roles: [club_admin, coach]
+    # The parent's unread mark; only the parent of the profile, checked by the service.
+    - path: /api/player-profiles/*/medical/seen
+      method: POST
+      roles: [parent]
+    - path: /api/player-profiles/*/medical
+      method: GET
+      roles: [club_admin, coach, parent, player]
+    - path: /api/player-profiles/*/medical-upload-right
+      method: PUT
+      roles: [admin, club_admin, parent]
+    - path: /api/me/medical/parent-access
+      method: PUT
+      roles: [player]
+    - path: /api/me/medical
+      method: GET
+      roles: [player]
+    - path: /api/teams/*/medical-status
+      method: GET
+      roles: [club_admin, coach]
+    - path: /api/teams/*/medical-mode
+      method: PUT
+      roles: [club_admin]
+    # The club's signed data processing agreement: only the platform admin records and withdraws it (that makes
+    # collection available to the club); the club's own admins read it. The service checks the club.
+    - path: /api/clubs/*/medical-agreements/*/file
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/medical-agreements/withdrawal
+      method: POST
+      roles: [admin]
+    - path: /api/clubs/*/medical-agreements
+      method: POST
+      roles: [admin]
+    - path: /api/clubs/*/medical-agreements
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/medical-settings
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/medical-settings
+      method: PUT
+      roles: [club_admin]
+    - path: /api/clubs/*/medical-admin-accesses
+      method: GET
+      roles: [club_admin]
+    - path: /api/clubs/*/medical-status
+      method: GET
+      roles: [club_admin]
+    # The privacy notice is not secret and must be easy to reach; only the club's own admins change it.
+    - path: /api/clubs/*/medical-notice
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/clubs/*/medical-notice
+      method: PUT
+      roles: [club_admin]
+    - path: /api/clubs/*/medical-notice
+      method: DELETE
+      roles: [club_admin]
+    - path: /api/player-profiles/*/parents
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/player-profiles/*/parents/*
+      method: DELETE
+      roles: [admin, club_admin]
+    - path: /api/team-invites/*/invites
+      roles: [admin, club_admin, coach, player, parent]
+    # /api/team-invites/*/accept has no entry on purpose: anyRequest().authenticated() covers it,
+    # so a signed-in account left without any role can still join through a new invite.
+    - path: /api/team-invites/*
+      roles: [admin, coach, player, parent, fan]
       
+    # Travel. Longer paths first. Fans are not on these routes.
+    # Seat booking is admin, club admin, player, and parent (same rule as canActForProfile). Coach is not.
+    # A coach cannot change a child's attendance. Club admin and admin still can.
+    - path: /api/teams/*/events/*/rides/*/seats/*
+      method: DELETE
+      roles: [admin, club_admin, player, parent]
+    - path: /api/teams/*/events/*/rides/*/seats
+      method: POST
+      roles: [admin, club_admin, player, parent]
+    - path: /api/teams/*/events/*/rides/*
+      method: PUT
+      roles: [club_admin, coach, parent, player]
+    - path: /api/teams/*/events/*/rides/*
+      method: DELETE
+      roles: [club_admin, coach, parent, player]
+    - path: /api/teams/*/events/*/rides
+      method: POST
+      roles: [club_admin, coach, parent, player]
+    - path: /api/teams/*/events/*/attendance/*
+      method: PUT
+      roles: [admin, club_admin, player, parent]
+    - path: /api/teams/*/events/*
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/teams/*/events/*
+      method: PUT
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/events/*
+      method: DELETE
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/events
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/teams/*/events
+      method: POST
+      roles: [admin, club_admin, coach]
+
+    # Homework, the coach's side. Longer paths first. Fans, players and parents are not on these routes.
+    - path: /api/teams/*/homework-recipients
+      method: GET
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/assignees/*
+      method: DELETE
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/assignees
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/assignments
+      method: GET
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/publish
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/archive
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*/duplicate
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*
+      method: GET
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*
+      method: PUT
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks/*
+      method: DELETE
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks
+      method: GET
+      roles: [admin, club_admin, coach]
+    - path: /api/teams/*/homeworks
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/homeworks/*
+      method: GET
+      roles: [admin, club_admin, coach]
+
+    # Homework, the recipient's side and the decisions on one assignment. The service checks the row.
+    - path: /api/clips/*/homework-usage
+      method: GET
+      roles: [admin, coach]
+    - path: /api/me/homeworks/summary
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/me/homeworks
+      method: GET
+      roles: [player, parent]
+    # Opening an assignment: the recipient's first view. The service refuses anyone else.
+    - path: /api/homework-assignments/*/view
+      method: POST
+      roles: [player, parent]
+    - path: /api/homework-assignments/*/submit
+      method: POST
+      roles: [player, parent]
+    - path: /api/homework-assignments/*/review
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/homework-assignments/*/return
+      method: POST
+      roles: [admin, club_admin, coach]
+    - path: /api/homework-assignments/*/comments
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/homework-assignments/*/comments
+      method: POST
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/homework-assignments/*
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
+
     # Teams Endpoint - Read operations
     - path: /api/teams
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/teams/me
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/teams/*
       method: GET
-      roles: [admin]
+      roles: [admin, club_admin, coach, player, parent, fan]
 
-    # Teams Endpoint - Write operations
+    # Team creation: platform admin globally; club admin only through its club.
+    # Other team writes have their own membership checks below.
     - path: /api/teams
       method: POST
-      roles: [admin, coach]
+      roles: [admin, club_admin]
     - path: /api/teams/*
       method: PUT
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/teams/*
       method: DELETE
-      roles: [admin, coach]
+      # Deleting a team removes its matches, clips and videos for good: club admins and the platform admin only.
+      roles: [admin, club_admin]
 
-    # Team Members (Players, Coaches, Fans)
+    # Coaches manage their own team through invites. A login-less roster row
+    # or an existing player account is attached by an admin or a club admin.
+    - path: /api/teams/*/player-profiles
+      method: POST
+      roles: [admin, club_admin]
     - path: /api/teams/*/players/*
-      roles: [admin]
+      method: POST
+      roles: [admin, club_admin]
+    - path: /api/teams/*/players/*
+      method: DELETE
+      roles: [admin, club_admin, coach]
     - path: /api/teams/*/coaches/*
-      roles: [admin]
+      roles: [admin, club_admin]
     - path: /api/teams/*/fans/*
+      roles: [admin, club_admin]
+    - path: /api/teams/*/parents/*
+      method: DELETE
+      roles: [admin, club_admin]
+
+    - path: /api/clubs
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/clubs/*/users
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/admins
+      method: GET
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/admins/*
+      method: DELETE
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/admin-invites
+      method: POST
+      roles: [admin, club_admin]
+    - path: /api/clubs/*/teams
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/clubs/*/teams
+      method: POST
+      roles: [admin, club_admin]
+    - path: /api/clubs/*
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/clubs
+      method: POST
       roles: [admin]
+    - path: /api/clubs/*
+      method: PUT
+      roles: [admin, club_admin]
+    - path: /api/clubs/*
+      method: DELETE
+      roles: [admin, club_admin]
 
     # Lens catalog - Read operations
     - path: /api/lens-catalog
@@ -126,10 +508,17 @@ idp:
     # Matches Endpoint - Read operations
     - path: /api/matches
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/matches/*/clips
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/matches/*
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
+    # The token in the URL is the access check (MatchMediaUrls), so the video player needs no login header.
+    - path: /api/matches/*/hls/playlist.m3u8
+      method: GET
+      roles: []
 
     # Matches Endpoint - Write operations
     - path: /api/matches/upload
@@ -152,10 +541,10 @@ idp:
     # Clips - Read operations
     - path: /api/clips/*
       method: GET
-      roles: [admin, coach, player]
+      roles: [admin, club_admin, coach, player, parent]
     - path: /api/clips/*/access
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
 
     # Clips - Create operations (matchId must be included in request body)
     - path: /api/clips
@@ -178,16 +567,19 @@ idp:
       method: DELETE
       roles: [admin, coach]
 
-    # Team Chat Endpoint
+    # Team Chat Endpoint (fans do not see the team chat)
     - path: /api/teams/*/chat
       method: POST
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent]
     - path: /api/teams/*/chat
       method: GET
-      roles: [admin, coach, player, fan]
-    - path: /api/teams/chat/subscribe
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/teams/*/chat/subscribe
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent]
+    - path: /api/teams/*/chat/clips
+      method: GET
+      roles: [admin, club_admin, coach, player, parent]
 
     # User Endpoint - Read operations
     - path: /api/users
@@ -206,65 +598,82 @@ idp:
       roles: []
 
     # User Endpoint - Update operations
-    - path: /api/users/*
-      method: PUT
-      roles: [admin]
+    # A club admin may rename a user who belongs to their club. The service
+    # rejects every other account, including platform admins.
     - path: /api/users/me
       method: PUT
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/users/*
+      method: PUT
+      roles: [admin, club_admin]
 
     # User Endpoint - Delete operations
     - path: /api/users/*
       method: DELETE
       roles: [admin]
 
-    # Cup
+    # Cup (a club admin creates and manages its own cups, CU11)
     - path: /api/cups
       method: POST
-      roles: [admin, coach]
-    - path: /api/cups/
+      roles: [admin, club_admin, coach]
+    - path: /api/cups
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/cups/*
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/cups/*
+      method: PUT
+      roles: [admin, club_admin, coach]
+    - path: /api/cups/*
+      method: DELETE
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/teams
       method: GET
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/cups/*/teams
       method: POST
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/teams/*
       method: PUT
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/teams/*
       method: DELETE
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
+    - path: /api/cups/*/matches
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/cups/*/matches
       method: POST
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/matches/*
       method: PUT
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/matches/*
       method: DELETE
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/matches/*/score
       method: PUT
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
+    - path: /api/cups/*/matches/*/score
+      method: DELETE
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/matches/*/real-match
       method: PUT
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/matches/*/real-match
       method: DELETE
-      roles: [admin, coach]
+      roles: [admin, club_admin, coach]
     - path: /api/cups/*/standings
       method: GET
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
+    - path: /api/matches/*/cup-matches
+      method: GET
+      roles: [admin, club_admin, coach, player, parent, fan]
 
     # Others
     - path: /api/notifications/subscribe/*
-      roles: [admin, coach, player, fan]
+      roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/webhooks/minio
       roles: []
 
@@ -339,6 +748,21 @@ spring:
   config:
     activate:
       on-profile: "prod"
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+idp:
+  keycloak:
+    admin-client:
+      # No default: the backend does not start without the secret.
+      secret: ${KEYCLOAK_ADMIN_CLIENT_SECRET}
 
 logging:
   structured:

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -15,11 +15,15 @@ import {
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
-import { SecondaryButton } from '../../../components/ui/SecondaryButton';
+import { PrimaryButton, SecondaryButton } from '../../../components/ui/Button';
 import { useGetTeam, useAddPlayer, useRemovePlayer, useAddCoach, useRemoveCoach, useAddFan, getGetTeamQueryKey } from '../../../api/generated/teams/teams';
-import { useGetAllUsers } from '../../../api/generated/user-controller/user-controller';
-import type { UserResponse } from '../../../api/generated/model';
+import { TEAM_CATALOG_KEY } from '../../../api/roleTeams';
+import { PICKER_PAGE_SIZE } from '../../../api/paging';
+import { usePagedUsers } from '../../../api/pagedLists';
+import { CreatePlayerProfileDialog } from '../../teams/DialogComps/CreatePlayerProfileDialog';
+import { createPlayerProfile, type CreatePlayerProfileRequest } from '../../../api/playerProfiles';
+import { formatPersonName } from '../../../utils/stringUtils';
+import { HoldToDeleteDialog } from '../../clubs/dialogs/HoldToDeleteDialog';
 
 const TEAM_ROLES = ['PLAYER', 'COACH', 'FAN'] as const;
 type TeamRole = (typeof TEAM_ROLES)[number];
@@ -35,21 +39,52 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
   const queryClient = useQueryClient();
   const [selectedUserId, setSelectedUserId] = useState('');
   const [selectedRole, setSelectedRole] = useState<TeamRole>('PLAYER');
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<{ kind: 'player' | 'coach'; id: string; name: string } | null>(null);
+  const [userQuery, setUserQuery] = useState('');
+  const [debouncedUserQuery, setDebouncedUserQuery] = useState('');
+
+  useEffect(() => {
+    if (!open) {
+      setUserQuery('');
+      setDebouncedUserQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedUserQuery(userQuery), 300);
+    return () => window.clearTimeout(timer);
+  }, [open, userQuery]);
 
   const { data: team, isLoading: teamLoading } = useGetTeam(teamId ?? '', {
     query: { enabled: open && !!teamId },
   });
 
-  const { data: usersBlob } = useGetAllUsers();
-  const allUsers = (usersBlob as unknown as UserResponse[]) ?? [];
+  const { data: usersPage } = usePagedUsers(1, PICKER_PAGE_SIZE, open, debouncedUserQuery);
+  const allUsers = usersPage?.items ?? [];
+  const moreUsers = (usersPage?.total ?? 0) > allUsers.length;
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: getGetTeamQueryKey(teamId ?? '') });
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: getGetTeamQueryKey(teamId ?? '') });
+    queryClient.invalidateQueries({ queryKey: TEAM_CATALOG_KEY });
+  };
 
   const { mutate: addPlayer } = useAddPlayer({ mutation: { onSuccess: invalidate } });
   const { mutate: removePlayer } = useRemovePlayer({ mutation: { onSuccess: invalidate } });
   const { mutate: addCoach } = useAddCoach({ mutation: { onSuccess: invalidate } });
   const { mutate: removeCoach } = useRemoveCoach({ mutation: { onSuccess: invalidate } });
   const { mutate: addFan } = useAddFan({ mutation: { onSuccess: invalidate } });
+
+  const handleCreateProfile = async (data: CreatePlayerProfileRequest) => {
+    if (!teamId) return;
+    try {
+      await createPlayerProfile(teamId, data);
+      invalidate();
+      setProfileDialogOpen(false);
+      setProfileError(null);
+    } catch {
+      setProfileError(t('teams.add-player-error'));
+    }
+  };
 
   const handleAdd = () => {
     if (!teamId || !selectedUserId) return;
@@ -70,7 +105,7 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" disableEnforceFocus={removeTarget != null}>
       <DialogTitle sx={{ fontWeight: 'bold' }}>{t('admin.manage-members')}</DialogTitle>
       <DialogContent dividers>
         {teamLoading ? (
@@ -90,8 +125,8 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
                 {(team?.players ?? []).map((p) => (
                   <Chip
                     key={p.id}
-                    label={`${p.firstName} ${p.lastName}`}
-                    onDelete={() => handleRemovePlayer(p.id ?? '')}
+                    label={formatPersonName(p.firstName, p.lastName)}
+                    onDelete={() => p.id && setRemoveTarget({ kind: 'player', id: p.id, name: formatPersonName(p.firstName, p.lastName) })}
                     size="small"
                   />
                 ))}
@@ -109,8 +144,8 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
                 {(team?.coaches ?? []).map((c) => (
                   <Chip
                     key={c.id}
-                    label={`${c.firstName} ${c.lastName}`}
-                    onDelete={() => handleRemoveCoach(c.id ?? '')}
+                    label={formatPersonName(c.firstName, c.lastName)}
+                    onDelete={() => c.id && setRemoveTarget({ kind: 'coach', id: c.id, name: formatPersonName(c.firstName, c.lastName) })}
                     size="small"
                   />
                 ))}
@@ -119,9 +154,29 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
 
             <Divider />
 
+            <SecondaryButton
+              onClick={() => {
+                setProfileError(null);
+                setProfileDialogOpen(true);
+              }}
+            >
+              {t('teams.add-player')}
+            </SecondaryButton>
+
             <Typography variant="subtitle1" fontWeight="bold">
               {t('admin.add-member')}
             </Typography>
+
+            <TextField
+              label={t('admin.search-user')}
+              value={userQuery}
+              onChange={(e) => {
+                setUserQuery(e.target.value);
+                setSelectedUserId('');
+              }}
+              fullWidth
+              helperText={moreUsers ? t('admin.search-user-more') : undefined}
+            />
 
             <TextField
               select
@@ -132,7 +187,7 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
             >
               {allUsers.map((u) => (
                 <MenuItem key={u.id} value={u.id ?? ''}>
-                  {`${u.firstName} ${u.lastName}`} ({u.email})
+                  {formatPersonName(u.firstName, u.lastName)} ({u.email})
                 </MenuItem>
               ))}
             </TextField>
@@ -160,6 +215,28 @@ export const ManageMembersDialog = ({ open, teamId, onClose }: ManageMembersDial
       <DialogActions sx={{ p: 2 }}>
         <SecondaryButton onClick={onClose}>{t('common.cancel')}</SecondaryButton>
       </DialogActions>
+      <CreatePlayerProfileDialog
+        open={profileDialogOpen}
+        onClose={() => {
+          setProfileDialogOpen(false);
+          setProfileError(null);
+        }}
+        onCreate={handleCreateProfile}
+        serverError={profileError}
+        onClearError={() => setProfileError(null)}
+      />
+      <HoldToDeleteDialog
+        open={removeTarget != null}
+        title={removeTarget?.kind === 'coach' ? t('teams.coach') : t('teams.remove-player')}
+        itemName={removeTarget?.name ?? ''}
+        description={t('teams.remove-player-confirm', { name: removeTarget?.name ?? '' })}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => {
+          if (removeTarget?.kind === 'player') handleRemovePlayer(removeTarget.id);
+          if (removeTarget?.kind === 'coach') handleRemoveCoach(removeTarget.id);
+          setRemoveTarget(null);
+        }}
+      />
     </Dialog>
   );
 };

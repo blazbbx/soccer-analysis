@@ -9,4 +9,7 @@ export interface MemberInfo {
   id?: string;
   firstName?: string;
   lastName?: string;
+  linkedUserId?: string;
+  email?: string;
+  dateOfBirth?: string;
 }

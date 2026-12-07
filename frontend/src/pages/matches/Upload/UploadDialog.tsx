@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   Dialog,
   DialogTitle,
@@ -7,12 +7,10 @@ import {
   Button,
   Typography,
   Box,
-  Stack,
   IconButton,
   CircularProgress,
   LinearProgress,
   TextField,
-  MenuItem,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import { useTranslation } from "react-i18next";
@@ -26,11 +24,18 @@ import {
   type PitchType,
   type VenueType,
 } from "./MatchSetupFields";
+import { GateList } from "./GateList";
+import { JerseyColorEditor } from "./JerseyColorEditor";
+import { allGatesComplete, gatesFromPayload, toConfirmedGates, type ConfirmedGatePayload, type GateDraft } from "./gateDraft";
 import { type TeamResponse } from "../../../api/generated/model/teamResponse";
-import type {
-  Corner,
-  FieldDetectionPayload,
-  UploadPhase,
+import { TeamAutocomplete } from "../../../components/TeamAutocomplete";
+import {
+  DEFAULT_JERSEY_COLORS,
+  type Corner,
+  type FieldDetectionPayload,
+  type GoalDetectionState,
+  type JerseyColors,
+  type UploadPhase,
 } from "../hooks/useMatchUploadFlow";
 
 export interface MatchUploadData {
@@ -38,14 +43,20 @@ export interface MatchUploadData {
   homeTeamId: string;
   awayTeamName: string;
   matchDate: string;
-  homeTeamColor: string;
-  awayTeamColor: string;
-  refereeColor: string;
   pitchType: PitchType;
   venueType: VenueType;
   hasFisheyeLens: boolean;
   cameraId: string | null;
 }
+
+// Colors the field detection did not suggest fall back to the shared default.
+const colorsFromSuggestion = (
+  suggested: FieldDetectionPayload["suggestedColors"],
+): JerseyColors => ({
+  home: suggested?.home ?? DEFAULT_JERSEY_COLORS.home,
+  away: suggested?.away ?? DEFAULT_JERSEY_COLORS.away,
+  referee: suggested?.referee ?? DEFAULT_JERSEY_COLORS.referee,
+});
 
 interface UploadDialogProps {
   open: boolean;
@@ -54,7 +65,8 @@ interface UploadDialogProps {
   uploadPhase: UploadPhase;
   uploadProgress: number | null;
   fieldDetection: FieldDetectionPayload | null;
-  onConfirmCorners: (corners: Corner[]) => Promise<void>;
+  goalDetection: GoalDetectionState;
+  onConfirmCorners: (corners: Corner[], colors: JerseyColors, gates: ConfirmedGatePayload[]) => Promise<void>;
   error: string | null;
   teams: TeamResponse[];
 }
@@ -66,6 +78,7 @@ export const UploadDialog = ({
   uploadPhase,
   uploadProgress,
   fieldDetection,
+  goalDetection,
   onConfirmCorners,
   error,
   teams,
@@ -80,13 +93,30 @@ export const UploadDialog = ({
   const [awayTeamName, setAwayTeamName] = useState("");
   const [matchDate, setMatchDate] = useState("");
 
-  const [homeTeamColor, setHomeTeamColor] = useState<string>("#ffffff");
-  const [awayTeamColor, setAwayTeamColor] = useState<string>("#ffffff");
-  const [refereeColor, setRefereeColor] = useState<string>("#ffffff");
-
   const [matchSetup, setMatchSetup] = useState<MatchSetupValue>(DEFAULT_MATCH_SETUP);
 
   const [editedCorners, setEditedCorners] = useState<Corner[]>([]);
+
+  // The goals the user sees and edits. They start from the goal worker's result; a result that arrives
+  // after the user already has goals of their own (drawn by hand) does not overwrite them.
+  const [gates, setGates] = useState<GateDraft[]>([]);
+  const [placingGateId, setPlacingGateId] = useState<number | null>(null);
+  // The user chose to go on without waiting for a goal detection that is still running.
+  const [skippedGoalWait, setSkippedGoalWait] = useState(false);
+  useEffect(() => {
+    if (goalDetection.status === "PENDING") return;
+    setGates((current) => (current.length > 0 ? current : gatesFromPayload(goalDetection.goals)));
+  }, [goalDetection]);
+
+  // The jersey colors are confirmed together with the corners: pre-filled from the
+  // field-detection suggestion, editable by the user.
+  const [colors, setColors] = useState<JerseyColors>(DEFAULT_JERSEY_COLORS);
+  const hasSuggestion =
+    !!fieldDetection?.suggestedColors &&
+    Object.values(fieldDetection.suggestedColors).some(Boolean);
+  useEffect(() => {
+    setColors(colorsFromSuggestion(fieldDetection?.suggestedColors));
+  }, [fieldDetection]);
 
   // PREPROCESSING is deliberately NOT in isBusy: if the SSE stream dies (lost network,
   // closed lid, etc.) the user can still escape via the close button. The backend keeps
@@ -113,11 +143,12 @@ export const UploadDialog = ({
     setHomeTeamId("");
     setAwayTeamName("");
     setMatchDate("");
-    setHomeTeamColor("#ffffff");
-    setAwayTeamColor("#ffffff");
-    setRefereeColor("#ffffff");
+    setColors(DEFAULT_JERSEY_COLORS);
     setMatchSetup(DEFAULT_MATCH_SETUP);
     setEditedCorners([]);
+    setGates([]);
+    setPlacingGateId(null);
+    setSkippedGoalWait(false);
   };
 
   const handleUpload = () => {
@@ -127,15 +158,18 @@ export const UploadDialog = ({
       homeTeamId,
       awayTeamName,
       matchDate,
-      homeTeamColor,
-      awayTeamColor,
-      refereeColor,
       pitchType: matchSetup.pitchType,
       venueType: matchSetup.venueType,
       hasFisheyeLens: matchSetup.hasFisheyeLens,
       cameraId: matchSetup.hasFisheyeLens ? matchSetup.cameraId : null,
     });
   };
+
+  // Sending needs: the four field corners, the goal detection finished (or skipped) so its result is not
+  // lost silently, and every goal complete (a goal with a missing corner must be finished or deleted).
+  const goalsReady = goalDetection.status !== "PENDING" || skippedGoalWait;
+  const canSend =
+    editedCorners.length === 4 && goalsReady && placingGateId === null && allGatesComplete(gates);
 
   const handleClose = () => {
     if (isBusy) return;
@@ -144,9 +178,9 @@ export const UploadDialog = ({
   };
 
   const handleSendCorners = async () => {
-    if (editedCorners.length !== 4) return;
+    if (!canSend) return;
     try {
-      await onConfirmCorners(editedCorners);
+      await onConfirmCorners(editedCorners, colors, toConfirmedGates(gates));
       setDefault();
       onClose();
     } catch {
@@ -170,19 +204,12 @@ export const UploadDialog = ({
         dividers
         sx={{ display: "flex", flexDirection: "column", gap: 2 }}
       >
-        <TextField
-          select
+        <TeamAutocomplete
+          teams={teams}
+          valueId={homeTeamId || null}
+          onChange={(teamId) => setHomeTeamId(teamId ?? "")}
           label={t("upload.home-team")}
-          value={homeTeamId}
-          onChange={(e) => setHomeTeamId(e.target.value)}
-          fullWidth
-        >
-          {teams.map((team) => (
-            <MenuItem key={team.id} value={team.id}>
-              {team.name}
-            </MenuItem>
-          ))}
-        </TextField>
+        />
 
         <TextField
           label={t("upload.away-team")}
@@ -207,45 +234,6 @@ export const UploadDialog = ({
           onChange={setMatchSetup}
           disabled={isBusy}
         />
-
-        <Typography variant="body2" fontWeight="bold" sx={{ mt: 1, mb: -1 }}>
-          {t("upload.jersey-colors")}
-        </Typography>
-
-        {(
-          [
-            { label: t("upload.home-jersey"), color: homeTeamColor, setColor: setHomeTeamColor },
-            { label: t("upload.away-jersey"), color: awayTeamColor, setColor: setAwayTeamColor },
-            { label: t("upload.referee-jersey"), color: refereeColor, setColor: setRefereeColor },
-          ]
-        ).map(({ label, color, setColor }) => (
-          <Stack key={label} direction="row" spacing={2} alignItems="center">
-            <Typography sx={{ flex: 1 }}>{label}</Typography>
-            <Box
-              component="label"
-              sx={{
-                width: 44,
-                height: 44,
-                borderRadius: 1,
-                border: "2px solid",
-                borderColor: "divider",
-                bgcolor: color,
-                cursor: "pointer",
-                display: "block",
-                position: "relative",
-                "&:hover": { borderColor: "text.secondary" },
-              }}
-            >
-              <Box
-                component="input"
-                type="color"
-                value={color}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setColor(e.target.value)}
-                sx={{ opacity: 0, width: 0, height: 0, position: "absolute" }}
-              />
-            </Box>
-          </Stack>
-        ))}
 
         <UploadField
           onDrop={onDrop}
@@ -328,8 +316,23 @@ export const UploadDialog = ({
             imageUrl={fieldDetection.defishedImageUrl}
             initialCorners={fieldDetection.corners}
             onChange={setEditedCorners}
+            gates={gates}
+            onGatesChange={setGates}
+            placingGateId={placingGateId}
+            onPlacingChange={setPlacingGateId}
           />
         )}
+        <GateList
+          gates={gates}
+          onGatesChange={setGates}
+          placingGateId={placingGateId}
+          onPlacingChange={setPlacingGateId}
+          status={goalDetection.status}
+          skippedWaiting={skippedGoalWait}
+          onSkipWaiting={() => setSkippedGoalWait(true)}
+        />
+
+        <JerseyColorEditor colors={colors} onChange={setColors} suggested={hasSuggestion} />
         {error && (
           <Typography color="error" variant="body2" sx={{ mt: 2, textAlign: "center" }}>
             {error}
@@ -342,7 +345,7 @@ export const UploadDialog = ({
           onClick={handleSendCorners}
           variant="contained"
           color="primary"
-          disabled={editedCorners.length !== 4}
+          disabled={!canSend}
         >
           {t("upload.fieldDetected.send")}
         </Button>

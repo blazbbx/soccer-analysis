@@ -27,9 +27,13 @@ WORKDIR /app
 #
 # UV_LINK_MODE=copy avoids the hardlink fallback warning when uv's cache is on a
 # different filesystem than /app (always true when we mount the cache from BuildKit).
+#
+# UV_PYTHON pins the image's own interpreter (as Dockerfile.gpu does): .python-version names the version of the GPU
+# image, and without the pin `uv run` would rebuild the whole environment with it at every container start.
 # UV_NO_DEV keeps the dev tools (ruff) out of the image, also when uv run syncs at start.
 ENV PYTHONPATH=/app \
     UV_LINK_MODE=copy \
+    UV_PYTHON=/usr/local/bin/python3 \
     UV_NO_DEV=1
 
 # YOLO_OFFLINE: ultralytics must never reach the network at runtime (it would

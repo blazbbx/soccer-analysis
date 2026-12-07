@@ -1,25 +1,23 @@
 import { useState } from "react";
 import {
+  Alert,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
   TextField,
   Stack,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { type TeamResponse } from "../../../api/generated/model";
+import { TeamAutocomplete } from "../../../components/TeamAutocomplete";
+import { useDialogSubmit } from "./useDialogSubmit";
 
 interface AddTeamDialogProps {
   open: boolean;
   onClose: () => void;
-  onAdd: (name: string, realTeamId?: string) => void;
+  onAdd: (name: string, realTeamId?: string) => Promise<unknown>;
   myTeams: TeamResponse[];
 }
 
@@ -28,30 +26,33 @@ export const AddTeamDialog = ({ open, onClose, onAdd, myTeams }: AddTeamDialogPr
   const [name, setName] = useState("");
   const [realTeamId, setRealTeamId] = useState("");
   const [nameError, setNameError] = useState(false);
+  const { saving, error, run, clearError } = useDialogSubmit();
 
-  const handleTeamSelect = (id: string) => {
+  const handleTeamSelect = (id: string, teamName?: string | null) => {
     setRealTeamId(id);
-    if (id) {
-      const team = myTeams.find((tm) => tm.id === id);
-      if (team?.name) setName(team.name);
-    }
+    if (teamName) setName(teamName);
   };
 
-  const handleSubmit = () => {
+  const reset = () => {
+    setName("");
+    setRealTeamId("");
+    setNameError(false);
+    clearError();
+  };
+
+  const handleSubmit = async () => {
     if (name.trim() === "") {
       setNameError(true);
       return;
     }
-    onAdd(name.trim(), realTeamId || undefined);
-    setName("");
-    setRealTeamId("");
-    setNameError(false);
+    if (await run(() => onAdd(name.trim(), realTeamId || undefined))) {
+      reset();
+    }
   };
 
   const handleClose = () => {
-    setName("");
-    setRealTeamId("");
-    setNameError(false);
+    if (saving) return;
+    reset();
     onClose();
   };
 
@@ -60,23 +61,14 @@ export const AddTeamDialog = ({ open, onClose, onAdd, myTeams }: AddTeamDialogPr
       <DialogTitle sx={{ fontWeight: "bold" }}>{t("cups.add-team")}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={3} sx={{ mt: 1 }}>
-          {myTeams.length > 0 && (
-            <FormControl fullWidth variant="outlined">
-              <InputLabel>{t("cups.link-real-team")}</InputLabel>
-              <Select
-                value={realTeamId}
-                onChange={(e) => handleTeamSelect(e.target.value)}
-                label={t("cups.link-real-team")}
-              >
-                <MenuItem value="">{t("cups.no-team-link")}</MenuItem>
-                {myTeams.map((team) => (
-                  <MenuItem key={team.id} value={team.id ?? ""}>
-                    {team.name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          )}
+          {error && <Alert severity="error">{error}</Alert>}
+          <TeamAutocomplete
+            teams={myTeams}
+            valueId={realTeamId || null}
+            onChange={(teamId, team) => handleTeamSelect(teamId ?? "", team?.name)}
+            label={t("cups.link-real-team")}
+            placeholder={t("cups.no-team-link")}
+          />
           <TextField
             fullWidth
             label={t("cups.team-name")}
@@ -92,8 +84,8 @@ export const AddTeamDialog = ({ open, onClose, onAdd, myTeams }: AddTeamDialogPr
         </Stack>
       </DialogContent>
       <DialogActions sx={{ p: 2 }}>
-        <SecondaryButton onClick={handleClose}>{t("common.cancel")}</SecondaryButton>
-        <PrimaryButton onClick={handleSubmit} variant="contained">
+        <SecondaryButton onClick={handleClose} disabled={saving}>{t("common.cancel")}</SecondaryButton>
+        <PrimaryButton onClick={handleSubmit} variant="contained" loading={saving}>
           {t("common.add")}
         </PrimaryButton>
       </DialogActions>

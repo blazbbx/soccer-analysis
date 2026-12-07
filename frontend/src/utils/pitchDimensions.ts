@@ -17,7 +17,7 @@ export type PitchDimensions = {
 const MARGIN_X = 3;
 const MARGIN_Y = 2;
 
-const FOOTBALL: PitchDimensions = {
+export const FOOTBALL_PITCH: PitchDimensions = {
   lengthInMeters: 105,
   widthInMeters: 68,
   placeholderImage: footballPlaceholder,
@@ -33,7 +33,7 @@ const PLACEHOLDERS: Record<string, string> = {
 /** Pitch size and artwork for a match; matches without pitch fields are football 105 x 68. */
 export function pitchDimensionsFor(match: MatchResponse): PitchDimensions {
   const { pitchType, pitchLengthInMeters, pitchWidthInMeters } = match;
-  if (!pitchType || !pitchLengthInMeters || !pitchWidthInMeters) return FOOTBALL;
+  if (!pitchType || !pitchLengthInMeters || !pitchWidthInMeters) return FOOTBALL_PITCH;
   return {
     lengthInMeters: pitchLengthInMeters,
     widthInMeters: pitchWidthInMeters,

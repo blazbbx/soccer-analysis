@@ -4,12 +4,20 @@
  * OpenAPI definition
  * OpenAPI spec version: v0
  */
+import type { ChatChildName } from './chatChildName';
+import type { ChatClipSummary } from './chatClipSummary';
 
 export interface ChatMessageResponse {
   id?: string;
   teamId?: string;
   senderId?: string;
   senderName?: string;
+  senderFirstName?: string;
+  senderLastName?: string;
   content?: string;
   createdAt?: string;
+  senderChildNames?: ChatChildName[];
+  senderRole?: string;
+  type?: string;
+  clip?: ChatClipSummary;
 }

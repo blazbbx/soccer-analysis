@@ -1,23 +1,29 @@
 import { useParams } from "react-router-dom";
-import { Box, CircularProgress, Typography } from "@mui/material";
+import { Alert, Box, CircularProgress, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import type { AxiosError } from "axios";
 import { MatchAnalyzerEditor } from "./MatchAnalyzerEditor/MatchAnalyzerEditor";
 import { useGetMatch } from "../../api/generated/match-controller/match-controller";
 import { type MatchResponse } from "../../api/generated/model/matchResponse";
-import { VideoPlayerProvider } from "../../context/VideoPlayerContext";
+import { LabelsProvider } from "../../context/LabelsContext";
 import { RecordingProvider } from "../../context/RecordingContext";
+import { ViewModeProvider } from "../../context/ViewModeContext";
+import { AnnotationProvider } from "../../annotation/AnnotationProvider";
+import { PlayerProvider } from "../../player/PlayerProvider";
+import { MatchCupChips } from "../cups/MatchCupChips";
 
 export const MatchAnalyzer = () => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
 
-  const { data: axiosResponse, isLoading } = useGetMatch(id ?? "", {
+  const { data: axiosResponse, isLoading, isError, error } = useGetMatch(id ?? "", {
     query: {
       enabled: !!id,
     },
   });
 
-  const matchData = axiosResponse as unknown as MatchResponse;
+  const matchData = axiosResponse as unknown as MatchResponse | undefined;
+  const errorStatus = (error as AxiosError | undefined)?.response?.status;
 
   const isProcessingOnBackend =
     matchData?.encodingStatus &&
@@ -35,10 +41,22 @@ export const MatchAnalyzer = () => {
     );
   }
 
+  if (isError || !matchData) {
+    return (
+      <Box sx={{ p: 4, maxWidth: 640, mx: "auto" }}>
+        <Alert severity={errorStatus === 403 ? "warning" : "error"}>
+          {errorStatus === 403 ? t("errors.forbidden") : t("matches.not-found")}
+        </Alert>
+      </Box>
+    );
+  }
+
   return (
     <Box
       sx={{ p: 0, height: "100vh", display: "flex", flexDirection: "column" }}
     >
+      <MatchCupChips matchId={id ?? ""} />
+
       {isProcessingOnBackend && (
         <Box
           sx={{
@@ -75,11 +93,17 @@ export const MatchAnalyzer = () => {
             minHeight: 0,
           }}
         >
-          <VideoPlayerProvider>            
-            <RecordingProvider>
-              <MatchAnalyzerEditor matchData={matchData} />
-            </RecordingProvider>            
-          </VideoPlayerProvider>
+          <PlayerProvider>
+            <LabelsProvider>
+              <ViewModeProvider>
+                <AnnotationProvider>
+                  <RecordingProvider>
+                    <MatchAnalyzerEditor matchData={matchData} />
+                  </RecordingProvider>
+                </AnnotationProvider>
+              </ViewModeProvider>
+            </LabelsProvider>
+          </PlayerProvider>
         </Box>
       )}
     </Box>

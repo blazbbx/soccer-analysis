@@ -12,9 +12,8 @@ import {
   type SvgIconProps,
 } from '@mui/material';
 import { LABEL_ITEMS, type LabelItemConfig } from '../../../../constants/labels';
-import type { PlacedLabel } from '../../../../context/VideoPlayerContext';
-import { PrimaryButton } from '../../../../components/ui/PrimaryButton';
-import { SecondaryButton } from '../../../../components/ui/SecondaryButton';
+import type { PlacedLabel } from '../../../../context/LabelsContext';
+import { PrimaryButton, SecondaryButton } from '../../../../components/ui/Button';
 
 interface EditLabelDialogProps {
   open: boolean;

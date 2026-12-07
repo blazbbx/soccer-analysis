@@ -3,9 +3,9 @@ package com.example.footballanalysis.controller;
 import com.example.footballanalysis.model.requests.*;
 import com.example.footballanalysis.model.responses.*;
 import com.example.footballanalysis.service.CupService;
-import com.example.footballanalysis.service.CupStandingsService;
 import com.example.footballanalysis.service.UserAccessService;
 import com.example.footballanalysis.model.db.user.User;
+import com.example.footballanalysis.model.db.user.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -26,7 +26,6 @@ import java.util.UUID;
 public class CupController {
 
     private final CupService cupService;
-    private final CupStandingsService cupStandingsService;
     private final UserAccessService userAccessService;
 
     /**
@@ -47,8 +46,12 @@ public class CupController {
      */
     @Operation(summary = "Kupa lekérése")
     @GetMapping("/{cupId}")
-    public ResponseEntity<CupResponse> getCup(@PathVariable UUID cupId) {
-        CupResponse response = cupService.getCup(cupId);
+    public ResponseEntity<CupResponse> getCup(
+            @PathVariable UUID cupId,
+            @RequestParam(name = "view", required = false) UserRole view,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        CupResponse response = cupService.getCup(cupId, user, view);
         return ResponseEntity.ok(response);
     }
 
@@ -57,9 +60,40 @@ public class CupController {
      */
     @Operation(summary = "Az összes kupa lekérése")
     @GetMapping
-    public ResponseEntity<List<CupResponse>> getAllCups() {
-        List<CupResponse> cups = cupService.listAllCups();
-        return ResponseEntity.ok(cups);
+    public ResponseEntity<PageResponse<CupListItem>> getAllCups(
+            @RequestParam(name = "view", required = false) UserRole view,
+            @RequestParam(name = "teamId", required = false) List<UUID> teamIds,
+            @RequestParam(name = "page", required = false) Integer page,
+            @RequestParam(name = "size", required = false) Integer size,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(cupService.listAllCups(user, view, teamIds, page, size));
+    }
+
+    /**
+     * Kupa átnevezése (csak kezelő)
+     */
+    @Operation(summary = "Kupa átnevezése")
+    @PutMapping("/{cupId}")
+    public ResponseEntity<CupResponse> renameCup(
+            @PathVariable UUID cupId,
+            @Valid @RequestBody UpdateCupRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(cupService.renameCup(cupId, request, user));
+    }
+
+    /**
+     * Kupa törlése a csapataival és meccseivel. Lejátszott meccset tartalmazó kupát csak admin törölhet.
+     */
+    @Operation(summary = "Kupa törlése")
+    @DeleteMapping("/{cupId}")
+    public ResponseEntity<Void> deleteCup(
+            @PathVariable UUID cupId,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        cupService.deleteCup(cupId, user);
+        return ResponseEntity.noContent().build();
     }
 
     /**
@@ -164,6 +198,20 @@ public class CupController {
     }
 
     /**
+     * Eredmény visszavonása: a meccs újra „nem lejátszott” lesz
+     */
+    @Operation(summary = "Eredmény visszavonása")
+    @DeleteMapping("/{cupId}/matches/{matchId}/score")
+    public ResponseEntity<Void> clearScore(
+            @PathVariable UUID cupId,
+            @PathVariable UUID matchId,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        cupService.clearScore(cupId, matchId, user);
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
      * Valós meccs összekapcsolása a Cup meccshez
      */
     @Operation(summary = "Valós meccs összekapcsolása")
@@ -197,9 +245,12 @@ public class CupController {
      */
     @Operation(summary = "Kupa tabellájának lekérése")
     @GetMapping("/{cupId}/standings")
-    public ResponseEntity<List<CupStandingsRowResponse>> getStandings(@PathVariable UUID cupId) {
-        List<CupStandingsRowResponse> standings = cupStandingsService.calculateStandings(cupId);
-        return ResponseEntity.ok(standings);
+    public ResponseEntity<List<CupStandingsRowResponse>> getStandings(
+            @PathVariable UUID cupId,
+            @RequestParam(name = "view", required = false) UserRole view,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(cupService.getStandings(cupId, user, view));
     }
 
     /**
@@ -207,10 +258,12 @@ public class CupController {
      */
     @Operation(summary = "Cup mérkőzéseinek lekérése")
     @GetMapping("/{cupId}/matches")
-    public ResponseEntity<List<CupMatchResponse>> getMatches(@PathVariable UUID cupId) {
-        CupResponse cupResponse = cupService.getCup(cupId);
-        List<CupMatchResponse> matches = cupResponse.matches().stream().toList();
-        return ResponseEntity.ok(matches);
+    public ResponseEntity<List<CupMatchResponse>> getMatches(
+            @PathVariable UUID cupId,
+            @RequestParam(name = "view", required = false) UserRole view,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(cupService.listMatches(cupId, user, view));
     }
 
     /**
@@ -218,10 +271,12 @@ public class CupController {
      */
     @Operation(summary = "Cup csapatainak lekérése")
     @GetMapping("/{cupId}/teams")
-    public ResponseEntity<List<CupTeamResponse>> getTeams(@PathVariable UUID cupId) {
-        CupResponse cupResponse = cupService.getCup(cupId);
-        List<CupTeamResponse> teams = cupResponse.teams().stream().toList();
-        return ResponseEntity.ok(teams);
+    public ResponseEntity<List<CupTeamResponse>> getTeams(
+            @PathVariable UUID cupId,
+            @RequestParam(name = "view", required = false) UserRole view,
+            @AuthenticationPrincipal Jwt jwt) {
+        User user = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(cupService.listTeams(cupId, user, view));
     }
 
 }

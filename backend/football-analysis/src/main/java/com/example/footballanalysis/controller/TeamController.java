@@ -1,7 +1,9 @@
 package com.example.footballanalysis.controller;
 
+import com.example.footballanalysis.model.requests.CreatePlayerProfileRequest;
 import com.example.footballanalysis.model.requests.CreateTeamRequest;
 import com.example.footballanalysis.model.requests.UpdateTeamRequest;
+import com.example.footballanalysis.model.responses.TeamCatalogResponse;
 import com.example.footballanalysis.model.responses.TeamResponse;
 import com.example.footballanalysis.service.TeamService;
 import com.example.footballanalysis.service.UserAccessService;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.UUID;
 import com.example.footballanalysis.model.db.user.User;
+import com.example.footballanalysis.model.db.user.UserRole;
 
 @Tag(name = "Teams", description = "csapatkezelés API végpontjai")
 @RestController
@@ -36,9 +39,23 @@ public class TeamController {
      * @param jwt a hitelesítési token, amelyből a szolgáltatás meghatározza a felhasználóhoz tartozó csapatokat
      * @return a felhasználóhoz tartozó csapatok listája
      */
-    @GetMapping
-    public ResponseEntity<List<TeamResponse>> getMyTeams(@AuthenticationPrincipal Jwt jwt) {
-        return ResponseEntity.ok(teamService.getMyTeams(jwt));
+    @GetMapping({"", "/me"})
+    public ResponseEntity<List<TeamResponse>> getMyTeams(@AuthenticationPrincipal Jwt jwt,
+                                                          @RequestParam UserRole role) {
+        return ResponseEntity.ok(teamService.getMyTeams(jwt, role));
+    }
+
+    /**
+     * Könnyű csapatlista. {@code page} vagy {@code size} mellett lapozható, enélkül a választók rövid összesítője.
+     * A {@code q} a névre, a rövid névre és a klubnévre keres.
+     */
+    @GetMapping("/catalog")
+    public ResponseEntity<TeamCatalogResponse> listCatalog(@AuthenticationPrincipal Jwt jwt,
+                                                            @RequestParam UserRole role,
+                                                            @RequestParam(required = false) String q,
+                                                            @RequestParam(name = "page", required = false) Integer page,
+                                                            @RequestParam(name = "size", required = false) Integer size) {
+        return ResponseEntity.ok(teamService.listCatalog(jwt, role, q, page, size));
     }
 
     /**
@@ -48,8 +65,9 @@ public class TeamController {
      * @return a lekérdezett csapat adatai
      */
     @GetMapping("/{id}")
-    public ResponseEntity<TeamResponse> getTeam(@PathVariable UUID id) {
-        return ResponseEntity.ok(teamService.getTeam(id));
+    public ResponseEntity<TeamResponse> getTeam(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
+        User actor = userAccessService.resolveCurrentUser(jwt);
+        return ResponseEntity.ok(teamService.getTeam(id, actor));
     }
 
     /**
@@ -104,6 +122,16 @@ public class TeamController {
      * @param playerId a hozzáadandó játékos azonosítója
      * @return üres válasz a sikeres hozzáadás után
      */
+    @Operation(summary = "Login nélküli játékosprofil a csapat keretére")
+    @PostMapping("/{teamId}/player-profiles")
+    public ResponseEntity<Void> createPlayerProfile(@PathVariable UUID teamId,
+                                                     @Valid @RequestBody CreatePlayerProfileRequest request,
+                                                     @AuthenticationPrincipal Jwt jwt) {
+        User actor = userAccessService.resolveCurrentUser(jwt);
+        teamService.createPlayerProfile(teamId, request, actor);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{teamId}/players/{playerId}")
     public ResponseEntity<Void> addPlayer(@PathVariable UUID teamId, @PathVariable UUID playerId, @AuthenticationPrincipal Jwt jwt) {
         User actor = userAccessService.resolveCurrentUser(jwt);
@@ -115,7 +143,7 @@ public class TeamController {
      * Játékos eltávolítása a csapatból.
      *
      * @param teamId a csapat azonosítója
-     * @param playerId az eltávolítandó játékos azonosítója
+     * @param playerId az eltávolítandó játékosprofil azonosítója
      * @return üres válasz a sikeres eltávolítás után
      */
     @DeleteMapping("/{teamId}/players/{playerId}")
@@ -182,6 +210,13 @@ public class TeamController {
     public ResponseEntity<Void> removeFan(@PathVariable UUID teamId, @PathVariable UUID fanId, @AuthenticationPrincipal Jwt jwt) {
         User actor = userAccessService.resolveCurrentUser(jwt);
         teamService.removeFanFromTeam(teamId, fanId, actor);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{teamId}/parents/{parentId}")
+    public ResponseEntity<Void> removeParent(@PathVariable UUID teamId, @PathVariable UUID parentId, @AuthenticationPrincipal Jwt jwt) {
+        User actor = userAccessService.resolveCurrentUser(jwt);
+        teamService.removeParentFromTeam(teamId, parentId, actor);
         return ResponseEntity.noContent().build();
     }
 }

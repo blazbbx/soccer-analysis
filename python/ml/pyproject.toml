@@ -3,7 +3,7 @@ name = "ml"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.43.9",
     "botocore>=1.43.9",
@@ -11,7 +11,7 @@ dependencies = [
     "numpy>=2.4.5",
     "pathlib>=1.0.1",
     "pika>=1.4.0",
-    "scikit-learn>=1.6",
+    "scikit-learn>=1.6,<1.9",
     "soccer-shared",
     "supervision>=0.28.0,<0.30",
     "ultralytics>=8.4.51",

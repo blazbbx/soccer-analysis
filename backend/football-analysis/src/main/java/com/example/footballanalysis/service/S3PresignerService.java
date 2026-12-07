@@ -41,6 +41,7 @@ public class S3PresignerService {
             GetObjectRequest objectRequest = GetObjectRequest.builder()
                     .bucket(rawVideoBucket)
                     .key(fileName)
+                    .responseContentType("video/mp4")
                     .build();
 
             GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
@@ -56,6 +57,16 @@ public class S3PresignerService {
 
     public String generateUploadUrl(String fileName) {
         return generateUploadUrl(rawVideoBucket, fileName);
+    }
+
+    /** Raw match video upload with the declared size signed in, so MinIO refuses any other length. */
+    public String generateRawVideoUploadUrl(String fileName, long contentLength) {
+        return generateUploadUrl(rawVideoBucket, fileName, "video/mp4", contentLength, Duration.ofMinutes(15));
+    }
+
+    /** Clip composition file upload with the declared size signed in. */
+    public String generateClipUploadUrl(String fileName, String contentType, long contentLength) {
+        return generateUploadUrl(clipsBucket, fileName, contentType, contentLength, Duration.ofMinutes(15));
     }
 
     public String generateClipUploadUrl(String fileName) {
@@ -84,10 +95,34 @@ public class S3PresignerService {
                     .putObjectRequest(objectRequest)
                     .build();
 
+            String presignedUrl = s3Presigner.presignPutObject(presignRequest).url().toString();
+
             log.debug("Pre-signed URL successfully generated for file: {}", fileName);
-            return s3Presigner.presignPutObject(presignRequest).url().toString();
+            return presignedUrl; 
         } catch (Exception ex) {
             throw new ExternalServiceException("Nem sikerült feltöltési URL-t generálni a videóhoz.", ex);
+        }
+    }
+
+    /**
+     * Presigned PUT that also signs the content length, so the browser cannot store a larger file
+     * than it declared. A different length is rejected by MinIO.
+     */
+    public String generateUploadUrl(String bucketName, String fileName, String contentType, long contentLength, Duration duration) {
+        try {
+            PutObjectRequest objectRequest = PutObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(fileName)
+                    .contentType(contentType)
+                    .contentLength(contentLength)
+                    .build();
+            PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
+                    .signatureDuration(duration)
+                    .putObjectRequest(objectRequest)
+                    .build();
+            return s3Presigner.presignPutObject(presignRequest).url().toString();
+        } catch (Exception ex) {
+            throw new ExternalServiceException("Nem sikerült feltöltési URL-t generálni.", ex);
         }
     }
 
@@ -96,12 +131,48 @@ public class S3PresignerService {
     }
 
     public String generateDownloadUrl(String bucketName, String fileName, Duration duration) {
+        return generateDownloadUrl(bucketName, fileName, duration, "video/mp4");
+    }
+
+    /**
+     * A {@code cacheControl} is signed into the URL as {@code response-cache-control}, so MinIO answers with that
+     * {@code Cache-Control} header. {@code null} leaves the header as MinIO sends it.
+     */
+    public String generateDownloadUrl(String bucketName, String fileName, Duration duration, String contentType,
+                                      String contentDisposition, String cacheControl) {
+        try {
+            var objectRequestBuilder = GetObjectRequest.builder()
+                    .bucket(bucketName)
+                    .key(fileName);
+            if (contentType != null && !contentType.isBlank()) {
+                objectRequestBuilder.responseContentType(contentType);
+            }
+            if (contentDisposition != null && !contentDisposition.isBlank()) {
+                objectRequestBuilder.responseContentDisposition(contentDisposition);
+            }
+            if (cacheControl != null && !cacheControl.isBlank()) {
+                objectRequestBuilder.responseCacheControl(cacheControl);
+            }
+            GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                    .signatureDuration(duration)
+                    .getObjectRequest(objectRequestBuilder.build())
+                    .build();
+            return s3Presigner.presignGetObject(presignRequest).url().toString();
+        } catch (Exception ex) {
+            throw new ExternalServiceException("Nem sikerült letöltési URL-t generálni.", ex);
+        }
+    }
+
+    public String generateDownloadUrl(String bucketName, String fileName, Duration duration, String contentType) {
         log.debug("Generating pre-signed download URL for file: {} in bucket: {}", fileName, bucketName);
         try {
-            GetObjectRequest objectRequest = GetObjectRequest.builder()
+            var objectRequestBuilder = GetObjectRequest.builder()
                     .bucket(bucketName)
-                    .key(fileName)
-                    .build();
+                    .key(fileName);
+            if (contentType != null && !contentType.isBlank()) {
+                objectRequestBuilder.responseContentType(contentType);
+            }
+            GetObjectRequest objectRequest = objectRequestBuilder.build();
 
             GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
                     .signatureDuration(duration)

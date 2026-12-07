@@ -29,10 +29,8 @@ class ObjectDetectionPipeline:
         self.rmq = rmq_client
         self.model_registry = model_registry
 
-    def handle_message(self, ch, method, properties, body):
-        if method.redelivered:
-            self._refuse_interrupted_attempt(ch, method, body)
-            return
+    def handle_message(self, body: bytes):
+        """Runs on a worker thread, see RabbitMQClient.consume_long_running."""
         match_id = "UNKNOWN"
         temp_video_path: str | None = None
         try:
@@ -70,7 +68,7 @@ class ObjectDetectionPipeline:
                 bucket_name=config.MINIO_BUCKET, object_name=json_name, data=serialized
             )
 
-            self.rmq.publish(
+            self.rmq.publish_from_worker(
                 exchange=OUTPUT_EXCHANGE,
                 routing_key=OUTPUT_ROUTING_KEY,
                 message={"matchId": match_id, "trackingDataUrl": tracking_url},
@@ -80,30 +78,18 @@ class ObjectDetectionPipeline:
         except Exception as e:
             logger.exception(f"Object detection failed for matchId={match_id}")
             # Spring marks the ML step FAILED on status ERROR.
-            self._publish_error(match_id, f"{type(e).__name__}: {e}")
+            self.rmq.publish_from_worker(
+                exchange=OUTPUT_EXCHANGE,
+                routing_key=OUTPUT_ROUTING_KEY,
+                message={
+                    "matchId": match_id,
+                    "status": "ERROR",
+                    "errorMessage": f"{type(e).__name__}: {e}",
+                },
+            )
         finally:
             if temp_video_path and os.path.exists(temp_video_path):
                 os.remove(temp_video_path)
-            ch.basic_ack(delivery_tag=method.delivery_tag)
-
-    def _refuse_interrupted_attempt(self, ch, method, body) -> None:
-        """Fails a redelivered match instead of retrying it."""
-        try:
-            match_id = json.loads(body).get("matchId", "UNKNOWN")
-            logger.warning(f"matchId={match_id} was delivered again, not retrying")
-            self._publish_error(
-                match_id,
-                "Processing was interrupted (the ML worker stopped or lost its connection).",
-            )
-        finally:
-            ch.basic_ack(delivery_tag=method.delivery_tag)
-
-    def _publish_error(self, match_id: str, reason: str) -> None:
-        self.rmq.publish(
-            exchange=OUTPUT_EXCHANGE,
-            routing_key=OUTPUT_ROUTING_KEY,
-            message={"matchId": match_id, "status": "ERROR", "errorMessage": reason},
-        )
 
     def _download_video(self, bucket: str, key: str, match_id: str) -> str:
         suffix = os.path.splitext(key)[1] or ".mp4"
@@ -128,13 +114,13 @@ def main():
 
     model_registry = ModelRegistry()
     minio_client = MinioClient()
-    # No heartbeats: pika can't answer them while a match runs for hours in the
-    # callback. consumer_timeout is raised for the same reason (rabbitmq.conf).
-    rmq_client = RabbitMQClient(heartbeat_seconds=0)
+    rmq_client = RabbitMQClient()
     rmq_client.connect()
 
     pipeline = ObjectDetectionPipeline(minio_client, rmq_client, model_registry)
-    rmq_client.consume(queue_name=INPUT_QUEUE, callback=pipeline.handle_message)
+    rmq_client.consume_long_running(
+        queue_name=INPUT_QUEUE, callback=pipeline.handle_message
+    )
 
 
 if __name__ == "__main__":

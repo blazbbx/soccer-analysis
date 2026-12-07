@@ -25,17 +25,18 @@ export interface UploadMatchRequest {
    * @minLength 0
    * @maxLength 100
    */
-  homeTeamColor: string;
+  homeTeamColor?: string;
   /**
    * @minLength 0
    * @maxLength 100
    */
-  awayTeamColor: string;
+  awayTeamColor?: string;
   /**
    * @minLength 0
    * @maxLength 100
    */
-  refereeColor: string;
+  refereeColor?: string;
+  fileSize: number;
   pitchType: UploadMatchRequestPitchType;
   venueType: UploadMatchRequestVenueType;
   hasFisheyeLens?: boolean;

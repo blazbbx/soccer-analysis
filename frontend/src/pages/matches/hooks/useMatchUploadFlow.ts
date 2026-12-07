@@ -10,6 +10,7 @@ import type { MatchResponse } from '../../../api/generated/model/matchResponse';
 import api from '../../../api/axiosInstance';
 import { openMatchEventStream, type MatchEventStreamHandle } from '../../../services/matchEventStream';
 import type { MatchUploadData } from '../Upload/UploadDialog';
+import type { ConfirmedGatePayload, GoalPayload } from '../Upload/gateDraft';
 
 export type UploadPhase =
   | 'idle'
@@ -26,14 +27,70 @@ export interface Corner {
   y: number;
 }
 
+/** The three colors the field detection suggests (and the user always confirms). */
+export type TeamColorKey = 'home' | 'away' | 'referee';
+
+/** Reference colors (#rrggbb) the team classifier compares each detected player against. */
+export interface JerseyColors {
+  home: string;
+  away: string;
+  referee: string;
+}
+
+/** Shown for any color the field detection did not (or could not) suggest. */
+export const DEFAULT_JERSEY_COLORS: JerseyColors = {
+  home: '#ffffff',
+  away: '#ffffff',
+  referee: '#ffffff',
+};
+
 export interface FieldDetectionPayload {
   defishedImageUrl: string;
   corners: Corner[];
+  // Suggested jersey colors from the field-detection worker. Absent or null members mean
+  // "no suggestion" (the worker could not compute one); the user then picks the color.
+  suggestedColors?: Partial<Record<TeamColorKey, string | null>> | null;
 }
+
+/**
+ * The goal detection runs next to the field detection and usually finishes at a different time.
+ * PENDING = still running (or never answered), COMPLETED = goals arrived (possibly none),
+ * FAILED = the worker failed or there is no detection to wait for (the user can place goals by hand).
+ */
+export type GoalDetectionStatus = 'PENDING' | 'COMPLETED' | 'FAILED';
+
+export interface GoalDetectionState {
+  status: GoalDetectionStatus;
+  goals: GoalPayload[];
+}
+
+const GOALS_PENDING: GoalDetectionState = { status: 'PENDING', goals: [] };
+
+/** `GOAL_DETECTED` SSE payload: the status is COMPLETED or FAILED, never PENDING. */
+interface GoalDetectedPayload {
+  status?: string;
+  goals?: GoalPayload[] | null;
+}
+
+const goalStateFrom = (status: string | null | undefined, goals: GoalPayload[] | null | undefined): GoalDetectionState => {
+  if (status === 'PENDING') return GOALS_PENDING;
+  // COMPLETED keeps the goals. FAILED, and a match from before the goal detection existed (no status),
+  // have nothing to wait for and nothing to show.
+  if (status === 'COMPLETED') return { status: 'COMPLETED', goals: goals ?? [] };
+  return { status: 'FAILED', goals: [] };
+};
 
 export interface ResumableMatch {
   id?: string;
   defishedImageUrl?: string | null;
+  // The goal detection as stored on the match: its status and the worker's goals.
+  goalDetectionStatus?: string | null;
+  goals?: GoalPayload[] | null;
+  // The colors stored on the match so far: the field-detection suggestion until the user
+  // confirms (the backend only fills blank colors with a suggestion).
+  homeTeamColor?: string | null;
+  awayTeamColor?: string | null;
+  refereeColor?: string | null;
   // Tolerate the orval-generated shape where x/y are optional. The Java side
   // (`record Corner(int x, int y)`) uses primitive ints so values are always present
   // at runtime, but the OpenAPI spec doesn't mark them required. We normalize to the
@@ -47,8 +104,9 @@ export interface UseMatchUploadFlowReturn {
   error: string | null;
   matchId: string | null;
   fieldDetection: FieldDetectionPayload | null;
+  goalDetection: GoalDetectionState;
   startUpload: (data: MatchUploadData) => Promise<void>;
-  confirmCorners: (corners: Corner[]) => Promise<void>;
+  confirmCorners: (corners: Corner[], colors: JerseyColors, gates: ConfirmedGatePayload[]) => Promise<void>;
   resumeFromAwaitingCorners: (match: ResumableMatch) => void;
   reset: () => void;
 }
@@ -60,6 +118,7 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
   const [error, setError] = useState<string | null>(null);
   const [matchId, setMatchId] = useState<string | null>(null);
   const [fieldDetection, setFieldDetection] = useState<FieldDetectionPayload | null>(null);
+  const [goalDetection, setGoalDetection] = useState<GoalDetectionState>(GOALS_PENDING);
 
   const streamRef = useRef<MatchEventStreamHandle | null>(null);
 
@@ -87,6 +146,15 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
             setError('Invalid field-detection payload from server.');
             setUploadPhase('error');
           }
+        } else if (eventName === 'GOAL_DETECTED') {
+          // A malformed goal payload must not break the upload: treat it as "no detection".
+          try {
+            const payload = JSON.parse(rawData) as GoalDetectedPayload;
+            setGoalDetection(goalStateFrom(payload.status, payload.goals));
+          } catch (e) {
+            console.error('[Upload] Failed to parse GOAL_DETECTED payload:', e);
+            setGoalDetection(goalStateFrom('FAILED', null));
+          }
         } else if (eventName === 'COMPLETED') {
           setUploadPhase('completed');
           void queryClient.refetchQueries({ queryKey: getGetAllMatchesQueryKey() });
@@ -109,6 +177,7 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
     setError(null);
     setMatchId(null);
     setFieldDetection(null);
+    setGoalDetection(GOALS_PENDING);
 
     try {
       const initiated = await new Promise<{ uploadUrl: string; matchId: string }>((resolve, reject) => {
@@ -116,11 +185,12 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
           {
             data: {
               originalFilename: data.file.name,
+              // Signed into the upload URL: MinIO refuses a file of any other size.
+              fileSize: data.file.size,
               homeTeamId: data.homeTeamId,
               matchDate: data.matchDate ? `${data.matchDate}T00:00:00.000Z` : undefined,
-              homeTeamColor: data.homeTeamColor,
-              awayTeamColor: data.awayTeamColor,
-              refereeColor: data.refereeColor,
+              // The jersey colors are no longer asked for here: the field detection suggests
+              // them and the user confirms them together with the corners.
               awayTeamName: data.awayTeamName,
               pitchType: data.pitchType,
               venueType: data.venueType,
@@ -142,8 +212,10 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
 
       setUploadPhase('uploading');
 
+      // The backend signs the PUT with Content-Type: video/mp4 (see S3PresignerService).
+      // Sending an empty/missing Content-Type makes MinIO return SignatureDoesNotMatch.
       await axios.put(initiated.uploadUrl, data.file, {
-        headers: { 'Content-Type': data.file.type },
+        headers: { 'Content-Type': 'video/mp4' },
         onUploadProgress: (progressEvent) => {
           const percent = Math.round((progressEvent.loaded * 100) / (progressEvent.total ?? 1));
           setUploadProgress(percent);
@@ -163,7 +235,7 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
     }
   }, [initiateUploadMutation, queryClient, subscribe, closeStream]);
 
-  const confirmCorners = useCallback(async (corners: Corner[]) => {
+  const confirmCorners = useCallback(async (corners: Corner[], colors: JerseyColors, gates: ConfirmedGatePayload[]) => {
     if (!matchId) {
       throw new Error('No matchId available for corner confirmation.');
     }
@@ -178,15 +250,23 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
       // a manual refresh.
       const response = await api.post<MatchResponse>(
         `/api/matches/${matchId}/confirm-corners`,
-        { corners },
+        {
+          corners,
+          // The goals as the user left them: confirmed, moved, placed by hand, or none at all.
+          goals: gates,
+          homeTeamColor: colors.home,
+          awayTeamColor: colors.away,
+          refereeColor: colors.referee,
+        },
       );
       queryClient.setQueryData(getGetMatchQueryKey(matchId), response.data);
       // List query stays the authoritative source for the matches array on the
       // Matches page; refetch it so newly-added fields (e.g. trackingDataUrl after
       // completion) are picked up by anything else reading the list.
       void queryClient.refetchQueries({ queryKey: getGetAllMatchesQueryKey() });
+      setUploadPhase('completed');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to confirm corners.';
+      const message = axiosErrorDetail(err) ?? (err instanceof Error ? err.message : 'Failed to confirm corners.');
       console.error('[Upload] confirmCorners error:', message);
       setError(message);
       setUploadPhase('awaiting-corners');
@@ -209,7 +289,13 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
     setFieldDetection({
       defishedImageUrl: match.defishedImageUrl ?? '',
       corners: (match.fieldCorners ?? []).map((c) => ({ x: c.x ?? 0, y: c.y ?? 0 })),
+      suggestedColors: {
+        home: match.homeTeamColor ?? null,
+        away: match.awayTeamColor ?? null,
+        referee: match.refereeColor ?? null,
+      },
     });
+    setGoalDetection(goalStateFrom(match.goalDetectionStatus, match.goals));
     setUploadPhase('awaiting-corners');
     // Re-subscribe to SSE so a subsequent COMPLETED/ERROR for this match still flows
     // to the dialog and triggers a list refetch.
@@ -223,6 +309,7 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
     setError(null);
     setMatchId(null);
     setFieldDetection(null);
+    setGoalDetection(GOALS_PENDING);
   }, [closeStream]);
 
   return {
@@ -231,9 +318,20 @@ export const useMatchUploadFlow = (): UseMatchUploadFlowReturn => {
     error,
     matchId,
     fieldDetection,
+    goalDetection,
     startUpload,
     confirmCorners,
     resumeFromAwaitingCorners,
     reset,
   };
 };
+
+function axiosErrorDetail(err: unknown): string | undefined {
+  if (!axios.isAxiosError(err)) return undefined;
+  const data = err.response?.data;
+  if (data && typeof data === 'object' && 'detail' in data) {
+    const detail = (data as { detail?: unknown }).detail;
+    return typeof detail === 'string' && detail.trim() ? detail : undefined;
+  }
+  return undefined;
+}

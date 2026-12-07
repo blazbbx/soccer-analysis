@@ -2,14 +2,10 @@ package com.example.footballanalysis.model.db;
 
 import java.util.*;
 
-import com.example.footballanalysis.model.db.user.Coach;
-import com.example.footballanalysis.model.db.user.Player;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.Fetch;
-import org.hibernate.annotations.FetchMode;
 
 @Entity
 @Table(name = "teams")
@@ -23,24 +19,22 @@ public class Team {
     private UUID id;
 
     @Column(nullable = false, unique = true)
-    private String name;       
-    private String shortName; 
+    private String name;
+    private String shortName;
     private String logoUrl;
 
-    @ManyToMany(mappedBy = "teams")
-    @Fetch(FetchMode.SUBSELECT)
-    private Set<Player> players = new HashSet<>();
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "club_id")
+    private Club club;
 
-    @ManyToMany(mappedBy = "teams")
-    @Fetch(FetchMode.SUBSELECT)
-    private Set<Coach> coaches = new HashSet<>();
+    @Enumerated(EnumType.STRING)
+    @Column(name = "medical_mode", nullable = false, length = 8)
+    private MedicalMode medicalMode = MedicalMode.INHERIT;
 
-    public Set<Player> getPlayers() {
-        return players;
-    }
+    @Enumerated(EnumType.STRING)
+    @Column(name = "medical_evidence", nullable = false, length = 16)
+    private MedicalEvidence medicalEvidence = MedicalEvidence.INHERIT;
 
-    public Set<Coach> getCoaches() {
-        return coaches;
-    }
+    // Coaches (coach_teams) and fans (fan_favorite_teams) are not mapped here: TeamMembershipQuery reads and writes them.
 
 }

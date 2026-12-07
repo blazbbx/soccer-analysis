@@ -1,0 +1,36 @@
+{
+ "what": "Mean court prior: the fallback for a corner the court model is not confident about (field_detection/corner_predictor.py)",
+ "corner_order": "zigzag: P1 top-left, P2 top-right, P3 bottom-left, P4 bottom-right",
+ "canvas_normalised": [
+  [
+   0.392660074074074,
+   0.4733918888888888
+  ],
+  [
+   0.5955182222222222,
+   0.4800108148148148
+  ],
+  [
+   0.26719035,
+   0.6134832499999998
+  ],
+  [
+   0.7584181818181818,
+   0.59726
+  ]
+ ],
+ "canvas_margin_frac": 0.5,
+ "coordinates": "x, y divided by the width, height of the padded model canvas (frame + margin on every side)",
+ "source": {
+  "dataset": "v3",
+  "images": 27,
+  "supervised_corners_per_corner": [
+   27,
+   27,
+   20,
+   22
+  ],
+  "manifest_csv_sha256": "ea1a450a2453d05fb69e7236cb41fc4757d3b906d7ee7301ed0ecffa2bdc4cef",
+  "computed_by": "scripts/deploy_court_model.py"
+ }
+}
