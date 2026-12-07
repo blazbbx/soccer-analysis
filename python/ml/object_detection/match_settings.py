@@ -46,6 +46,7 @@ class MatchSettings:
     venue: Literal["INDOOR", "OUTDOOR"]
     pitch: PitchDimensions
     lens_correction: LensCorrection
+    goal_posts: list[tuple[tuple[int, int], tuple[int, int]]]
 
     @classmethod
     def from_message(cls, message: dict) -> "MatchSettings":
@@ -66,7 +67,23 @@ class MatchSettings:
             venue=venue,
             pitch=PitchDimensions.from_message(message.get("pitch")),
             lens_correction=LensCorrection.from_message(message.get("lens")),
+            goal_posts=cls._goal_posts(message.get("goals") or []),
         )
+
+    @staticmethod
+    def _goal_posts(goals: list[dict]) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+        posts = []
+        for goal in goals:
+            corners = goal.get("corners") or []
+            if len(corners) != 4:
+                continue
+            left, right = corners[2], corners[3]
+            if None in (left.get("x"), left.get("y"), right.get("x"), right.get("y")):
+                continue
+            posts.append(
+                ((int(left["x"]), int(left["y"])), (int(right["x"]), int(right["y"])))
+            )
+        return posts
 
     @staticmethod
     def _require_color(message: dict, key: str, match_id: str) -> str:

@@ -62,6 +62,17 @@ class Config:
     EVENT_CORNER_DISTANCE_METERS = float(
         os.getenv("EVENT_CORNER_DISTANCE_METERS", "2.5")
     )
+    # A rest this close to the center spot is a kickoff, not a free kick.
+    EVENT_KICKOFF_DISTANCE_METERS = float(
+        os.getenv("EVENT_KICKOFF_DISTANCE_METERS", "3.0")
+    )
+    # A goal: the ball is lost this close to a goal line between the posts, stays unseen
+    # for a while (it is in the net), and a kickoff follows soon after.
+    EVENT_GOAL_DISTANCE_METERS = float(os.getenv("EVENT_GOAL_DISTANCE_METERS", "2.0"))
+    EVENT_GOAL_LOST_SECONDS = float(os.getenv("EVENT_GOAL_LOST_SECONDS", "2.0"))
+    EVENT_GOAL_KICKOFF_WITHIN_SECONDS = float(
+        os.getenv("EVENT_GOAL_KICKOFF_WITHIN_SECONDS", "90")
+    )
 
     # Longest time a player track can go unseen; shorter gaps are filled.
     PLAYER_TRACK_BUFFER_SECONDS = float(os.getenv("PLAYER_TRACK_BUFFER_SECONDS", "1.2"))

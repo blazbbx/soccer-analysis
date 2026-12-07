@@ -1,5 +1,5 @@
 @echo off
-REM Run python/ml/object_detection/main.py outside Docker.
+REM Run the object detection worker outside Docker.
 REM
 REM Requirements:
 REM   - uv installed (https://docs.astral.sh/uv/)

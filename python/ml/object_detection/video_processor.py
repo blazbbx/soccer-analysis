@@ -42,11 +42,20 @@ class VideoFrameProcessor:
             )
             ball_path = self._ball_path(store, info)
 
-        events = detect_events(ball_path, info.fps, self.settings.pitch)
+        events = detect_events(
+            ball_path, info.fps, self.settings.pitch, self._goal_lines()
+        )
         logger.info(f"Events: {events}")
         return TrackingOutputWriter(self.minimap, info).write(
             players, ball_path, events
         )
+
+    def _goal_lines(self) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+        lines = []
+        for left, right in self.settings.goal_posts:
+            (lx, ly), (rx, ry) = self.minimap.pixels_to_meters(np.array([left, right]))
+            lines.append(((float(lx), float(ly)), (float(rx), float(ry))))
+        return lines
 
     def _ball_path(
         self, store: ObservationStore, info: sv.VideoInfo
