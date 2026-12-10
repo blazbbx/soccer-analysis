@@ -118,8 +118,11 @@ services:
     networks: [app-net]
 
   minio:
-    image: quay.io/minio/minio:latest
+    # MinIO no longer publishes free images; this is Chainguard's build of the same server.
+    image: cgr.dev/chainguard/minio:latest
     container_name: football-minio
+    # The image runs as a non-root user by default, which cannot write data created by the old image.
+    user: root
     restart: always
     command: server /data --console-address ":9001"
     environment:
@@ -142,7 +145,8 @@ services:
     networks: [app-net]
 
   minio-setup:
-    image: quay.io/minio/mc:latest
+    # The -dev variant has the shell minio-setup.sh needs.
+    image: cgr.dev/chainguard/minio-client:latest-dev
     container_name: football-minio-setup
     depends_on:
       - minio
