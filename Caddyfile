@@ -1,57 +1,51 @@
-# Reverse proxy. Domain and scheme are env-driven (see .env / .env.example).
-# Caddy's `{$VAR}` substitution happens at config-load time:
-#   - SCHEME=https → site addresses become `https://...` → auto-TLS via ACME
-#   - SCHEME=http  → site addresses become `http://...`  → no TLS, no ACME
+# HTTPS in front of docker-compose-deploy.yml. Every public service keeps its port, now with TLS:
+#   8085 frontend, 8086 Spring API, 9085 Keycloak, 9015 MinIO (presigned uploads, HLS, tracking).
+# Behind the proxy they talk plain HTTP on the internal docker network only; none of them
+# publishes a port itself any more.
 #
-# When SCHEME=https, ports 80 and 443 must both be reachable from the public
-# internet for ACME challenges to succeed. When SCHEME=http, only the port
-# you publish on (80 by convention) needs to be reachable.
+# CADDY_TLS (from .env) picks the certificate, see .env.example:
+#   an e-mail address -> Let's Encrypt certificate for SERVER_HOST (needs a public domain and
+#                        ports 80 and 443 open from the internet for the ACME challenge)
+#   internal          -> certificate from Caddy's own CA (IP address or closed network; browsers warn
+#                        until the CA root is installed on the device)
 
-# Optional ACME notification email. Add an `email <addr>` line below if you
-# want Let's Encrypt to mail you on cert expiry/issues — anonymous otherwise.
-
-# ----------------------------------------
-# Frontend (Vite SPA served by nginx)
-# ----------------------------------------
-{$SCHEME}://{$DOMAIN}, {$SCHEME}://www.{$DOMAIN} {
-    reverse_proxy frontend:80
+(tls_mode) {
+	tls {$CADDY_TLS}
 }
 
-# ----------------------------------------
-# Spring REST API
-# ----------------------------------------
-{$SCHEME}://api.{$DOMAIN} {
-    reverse_proxy football-analysis:8080
+# Ports 80 and 443: the ACME challenge (Caddy answers it on its own) and a redirect to the app.
+{$SERVER_HOST} {
+	import tls_mode
+	redir https://{$SERVER_HOST}:8085{uri}
 }
 
-# ----------------------------------------
-# Keycloak
-# ----------------------------------------
-# IMPORTANT: this hostname must match Spring's KEYCLOAK_ISSUER_URI and the
-# frontend's VITE_KEYCLOAK_AUTHORITY. All three are derived from the same
-# DOMAIN/SCHEME in docker-compose-deploy.yml, so they stay in sync.
-{$SCHEME}://auth.{$DOMAIN} {
-    reverse_proxy keycloak:8080 {
-        # Pass the request scheme through. Caddy auto-adds X-Forwarded-Proto
-        # based on the incoming request, but explicit is clearer when the
-        # scheme is config-driven.
-        header_up X-Forwarded-Proto {$SCHEME}
-        header_up X-Forwarded-Port {$PUBLIC_PORT}
-    }
+{$SERVER_HOST}:8085 {
+	import tls_mode
+	reverse_proxy frontend:80
 }
 
-# ----------------------------------------
-# MinIO S3 API (browser GETs HLS playlists
-# / tracking JSON, Spring uses presigned
-# upload URLs).
-# ----------------------------------------
-{$SCHEME}://minio.{$DOMAIN} {
-    reverse_proxy minio:9000 {
-        # MinIO streams large bodies — disable Caddy's buffering.
-        flush_interval -1
-    }
-    # Allow large bodies for raw match uploads (default is 10MB).
-    request_body {
-        max_size 50GB
-    }
+{$SERVER_HOST}:8086 {
+	import tls_mode
+	# The API takes JSON and one multipart upload (a club's notice PDF, at most 6 MB); videos go straight
+	# to MinIO. Larger bodies are refused here (413) before they can fill the backend's memory.
+	request_body {
+		max_size 10MB
+	}
+	# Server-sent events (match progress, team chat) must not be buffered.
+	reverse_proxy football-analysis:8080 {
+		flush_interval -1
+	}
+}
+
+{$SERVER_HOST}:9085 {
+	import tls_mode
+	# Keycloak runs with --proxy-headers=xforwarded and reads the X-Forwarded-* headers Caddy sets.
+	reverse_proxy keycloak:8080
+}
+
+{$SERVER_HOST}:9015 {
+	import tls_mode
+	# Presigned URLs are signed for this host and port; Caddy keeps the Host header, so the
+	# signatures still match. No body size limit: match videos are up to 15 GiB.
+	reverse_proxy minio:9000
 }

@@ -2,10 +2,15 @@ package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.config.RabbitMQConfig;
 import com.example.footballanalysis.dto.FieldDetectedMessage;
+import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.JerseyColors;
+import com.example.footballanalysis.model.db.Match;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +39,8 @@ public class FieldDetectionResultListener {
     private final ObjectMapper objectMapper;
     private final SseNotificationService sseService;
     private final MatchService matchService;
+    private final WorkerArtifactUrlValidator artifactUrlValidator;
+    private final MatchMediaUrls matchMediaUrls;
 
     @Value("${minio.endpoint}")
     private String internalEndpoint;
@@ -55,24 +62,39 @@ public class FieldDetectionResultListener {
             UUID matchId = UUID.fromString(message.matchId());
 
             if ("ERROR".equalsIgnoreCase(message.status())) {
-                matchService.markFieldDetectionFailed(matchId, message.errorMessage());
-                sseService.notifyClient(matchId.toString(), "ERROR");
+                if (matchService.markFieldDetectionFailed(matchId, message.errorMessage())) {
+                    sseService.notifyClient(matchId.toString(), "ERROR");
+                }
                 return;
             }
 
-            String publicImageUrl = rewriteToPublicHost(message.defishedImageUrl());
+            // The image goes to the browser as <img src>, so it must point at our MinIO like the other artifacts.
+            String publicImageUrl = artifactUrlValidator.requireAllowed(rewriteToPublicHost(message.defishedImageUrl()));
             String cornersJson = objectMapper.writeValueAsString(message.corners());
 
-            matchService.applyFieldDetectionResult(matchId, publicImageUrl, cornersJson);
+            Match match = matchService.applyFieldDetectionResult(
+                    matchId, publicImageUrl, cornersJson, message.suggestedColors()).orElse(null);
+            if (match == null) {
+                return;
+            }
 
             // Non-terminating event: the same emitter must keep streaming until ML+encoding
             // either complete or fail, so the user can be notified of those too.
             Map<String, Object> payload = new HashMap<>();
-            payload.put("defishedImageUrl", publicImageUrl);
+            // The field-detection bucket is private: the browser gets a presigned URL of the stored image.
+            payload.put("defishedImageUrl", matchMediaUrls.fieldImageUrl(publicImageUrl));
             payload.put("corners", message.corners() == null ? List.<Corner>of() : message.corners());
+            // What is actually stored on the match (a suggestion only fills blank colors), so the
+            // live event and a later "resume" from the match record always agree.
+            payload.put("suggestedColors", new JerseyColors(
+                    match.getHomeTeamColor(), match.getAwayTeamColor(), match.getRefereeColor()));
             sseService.sendEvent(matchId.toString(), "FIELD_DETECTED", payload);
-        } catch (Exception ex) {
+        } catch (JsonProcessingException | IllegalArgumentException | NotFoundException ex) {
+            log.error("Poison field.detected message rejected", ex);
+            throw new AmqpRejectAndDontRequeueException("Poison field.detected message", ex);
+        } catch (RuntimeException ex) {
             log.error("Failed to process field.detected message", ex);
+            throw ex;
         }
     }
 

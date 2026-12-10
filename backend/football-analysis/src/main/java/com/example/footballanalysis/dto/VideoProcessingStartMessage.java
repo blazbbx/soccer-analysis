@@ -1,6 +1,7 @@
 package com.example.footballanalysis.dto;
 
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.Goal;
 
 import java.util.List;
 
@@ -13,5 +14,11 @@ public record VideoProcessingStartMessage(
         List<Corner> corners,
         String homeTeamColor,
         String awayTeamColor,
-        String refereeColor
+        String refereeColor,
+        LensCorrectionPayload lens,
+        PitchPayload pitch,
+        String venue,
+        // The goals the user confirmed (0-2). The ML worker takes the goal lines from them; a side
+        // without a confirmed goal falls back to the middle of that short side.
+        List<Goal> goals
 ) {}

@@ -1,16 +1,21 @@
-import { Box, Collapse, Grid } from "@mui/material";
+import { Box, Collapse, Grid, Typography } from "@mui/material";
 import MailOutlineIcon from "@mui/icons-material/MailOutline";
 import EditIcon from "@mui/icons-material/Edit";
 
 
 import { TeamCardHeader } from "./TeamCardHeader";
 import { SquadPanel } from "./SquadPanel";
-import { PrimaryButton } from "../../components/ui/PrimaryButton";
+import { PrimaryButton, SecondaryButton } from "../../components/ui/Button";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
-import { SecondaryButton } from "../../components/ui/SecondaryButton";
 import { EditTeamDialog } from "./DialogComps/EditTeamDialog";
-import { type TeamResponse, type UpdateTeamRequest } from "../../api/generated/model";
+import { type UpdateTeamRequest } from "../../api/generated/model";
+import { type TeamCatalogItem } from "../../api/roleTeams";
+import { useGetTeam } from "../../api/generated/teams/teams";
+import { useQuery } from "@tanstack/react-query";
+import { getTeamMedicalStatus, teamMedicalQueryKey } from "../../api/medical";
+import { useView } from "../../context/ViewContext";
+import { ROLES } from "../../types/roles";
 
 export const TeamCard = ({
   team,
@@ -19,17 +24,32 @@ export const TeamCard = ({
   onDeleteTeam,
   onCreateInvite,
   onRemovePlayer,
+  startExpanded = false,
 }: {
-  team: TeamResponse;
+  team: TeamCatalogItem;
   showInviteAction?: boolean;
   onUpdateTeam?: (id: string, teamData: UpdateTeamRequest) => void;
   onDeleteTeam?: (id: string) => void;
   onCreateInvite?: (id: string) => void;
   onRemovePlayer?: (playerId: string) => void;
+  startExpanded?: boolean;
 }) => {
   const { t } = useTranslation();
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [isExpanded, setIsExpanded] = useState(startExpanded);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
+  const teamId = team.id ?? "";
+  const { data: detail, isLoading: detailLoading, isError: detailError } = useGetTeam(teamId, {
+    query: { enabled: isExpanded && teamId.length > 0 },
+  });
+  const { activeView } = useView();
+  // Only the coach view reads the sport medical summary, together with the detail. The platform admin has none.
+  const medicalView = activeView === ROLES.COACH;
+  const { data: medical } = useQuery({
+    queryKey: teamMedicalQueryKey(teamId),
+    queryFn: () => getTeamMedicalStatus(teamId),
+    enabled: isExpanded && medicalView && teamId.length > 0,
+    retry: false,
+  });
 
   return (
     <Box
@@ -52,11 +72,18 @@ export const TeamCard = ({
       <Collapse in={isExpanded} timeout="auto" unmountOnExit>
         <Grid container spacing={3} sx={{ mt: 1 }}>
           <Grid size={{ xs: 12, md: 7, lg: 8 }}>
-            <SquadPanel
-              squad={team.players}
-              showInviteAction={showInviteAction}
-              onRemovePlayer={onRemovePlayer}
-            />
+            {detailError ? (
+              <Typography color="error" sx={{ mt: 2 }}>{t("teams.error.generic")}</Typography>
+            ) : detailLoading || !detail ? (
+              <Typography color="text.secondary" sx={{ mt: 2 }}>{t("common.loading")}</Typography>
+            ) : (
+              <SquadPanel
+                squad={detail.players}
+                showInviteAction={showInviteAction}
+                onRemovePlayer={onRemovePlayer}
+                medical={medical?.enabled ? medical.items : undefined}
+              />
+            )}
           </Grid>
 
           <Grid size={{ xs: 12, md: 5, lg: 4 }}>
@@ -89,12 +116,12 @@ export const TeamCard = ({
         </Grid>
       </Collapse>
 
-      {onUpdateTeam && onDeleteTeam && (
+      {onUpdateTeam && (
          <EditTeamDialog 
            open={isEditDialogOpen} 
            onClose={() => setIsEditDialogOpen(false)} 
            onEdit={onUpdateTeam} 
-           team={team} 
+           team={{ id: team.id, name: team.name, shortName: team.shortName }} 
            onDelete={onDeleteTeam}
          />
       )}

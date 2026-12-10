@@ -16,16 +16,20 @@ export interface RegisterUserRequest {
    * @minLength 2
    * @maxLength 100
    */
-  firstName: string;
+  firstName?: string;
   /**
    * @minLength 2
    * @maxLength 100
    */
-  lastName: string;
+  lastName?: string;
   /**
    * @minLength 6
    * @maxLength 72
    */
   password: string;
   inviteToken: string;
+  childFirstName?: string;
+  childLastName?: string;
+  childDateOfBirth?: string;
+  dateOfBirth?: string;
 }

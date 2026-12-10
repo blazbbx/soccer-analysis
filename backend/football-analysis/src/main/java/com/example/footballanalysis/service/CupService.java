@@ -1,15 +1,18 @@
 package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.exception.BadRequestException;
+import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.exception.NotFoundException;
-import com.example.footballanalysis.exception.UnauthorizedException;
 import com.example.footballanalysis.model.db.*;
 import com.example.footballanalysis.model.db.user.User;
+import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.CreateCupRequest;
-import com.example.footballanalysis.model.requests.CupTeamCreateRequest;
 import com.example.footballanalysis.model.requests.CupMatchScheduleRequest;
+import com.example.footballanalysis.model.requests.CupTeamCreateRequest;
+import com.example.footballanalysis.model.requests.UpdateCupRequest;
 import com.example.footballanalysis.model.requests.UpdateMatchScoreRequest;
 import com.example.footballanalysis.model.responses.*;
+import com.example.footballanalysis.paging.PageQuery;
 import com.example.footballanalysis.repository.CupMatchRepository;
 import com.example.footballanalysis.repository.CupRepository;
 import com.example.footballanalysis.repository.CupTeamRepository;
@@ -24,10 +27,24 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Cups: teams, matches, results and the link to analysed matches.
+ * Who may do what is decided by {@link CupAccessPolicy}.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class CupService {
+
+    /** Matches by time; equal times by creation, then id, so the order never changes between loads (CU9). */
+    private static final Comparator<CupMatch> MATCH_ORDER = Comparator
+            .comparing(CupMatch::getScheduledAt, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(CupMatch::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(CupMatch::getId, Comparator.nullsLast(Comparator.naturalOrder()));
+
+    private static final Comparator<CupTeam> TEAM_ORDER = Comparator
+            .comparing(CupTeam::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(CupTeam::getId, Comparator.nullsLast(Comparator.naturalOrder()));
 
     private final CupRepository cupRepository;
     private final CupTeamRepository cupTeamRepository;
@@ -35,824 +52,558 @@ public class CupService {
     private final TeamRepository teamRepository;
     private final MatchRepository matchRepository;
     private final AuditEventService auditEventService;
+    private final UserAccessService userAccessService;
+    private final CupAccessPolicy access;
+    private final CupStandingsService standingsService;
 
-    /**
-     * Új kupa létrehozása
-     */
+    // ===== Cup =====
+
     @Transactional
     public CupResponse createCup(CreateCupRequest request, User creator) {
-        // Validáció
-        if (request.name() == null || request.name().isBlank()) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{"name"},
-                    "Cup name cannot be empty"
-            );
-        }
-
-        // Cup entitás létrehozása
+        access.requireCreator(creator);
         Cup cup = new Cup();
-        cup.setName(request.name());
+        cup.setName(requireName(request.name(), "Cup name cannot be empty"));
         cup.setCreatedBy(creator);
+        Cup saved = cupRepository.save(cup);
 
-        Cup savedCup = cupRepository.save(cup);
-
-        // Audit log
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Cup created: cupId={}, creatorId={}")
-                .addArgument(savedCup.getId())
-                .addArgument(creator.getId())
-                .addKeyValue("event_type", "CUP_CREATED")
-                .addKeyValue("cup_id", savedCup.getId())
-                .addKeyValue("creator_id", creator.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_CREATED",
-                creator.getId(),
-                creator.getUserRole(),
-                "CUP",
-                savedCup.getId().toString(),
-                String.format("Cup '%s' created", savedCup.getName())
-        );
-
-        return mapCupToResponse(savedCup);
+        audit("CUP_CREATED", creator, "CUP", saved.getId(), saved.getId(),
+                String.format("Cup '%s' created", saved.getName()));
+        return mapCup(saved, creator, null);
     }
 
-    /**
-     * Kupa lekérése azonosító alapján
-     */
     @Transactional(readOnly = true)
-    public CupResponse getCup(UUID cupId) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-        return mapCupToResponse(cup);
+    public CupResponse getCup(UUID cupId, User actor) {
+        return getCup(cupId, actor, null);
+    }
+
+    @Transactional(readOnly = true)
+    public CupResponse getCup(UUID cupId, User actor, UserRole view) {
+        return mapCup(loadViewableCup(cupId, actor, view), actor, view);
+    }
+
+    /** 2.6: rename. Manager only. */
+    @Transactional
+    public CupResponse renameCup(UUID cupId, UpdateCupRequest request, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        String oldName = cup.getName();
+        cup.setName(requireName(request.name(), "Cup name cannot be empty"));
+        Cup saved = cupRepository.save(cup);
+
+        audit("CUP_RENAMED", actor, "CUP", cupId, cupId,
+                String.format("Cup '%s' renamed to '%s'", oldName, saved.getName()));
+        return mapCup(saved, actor, null);
     }
 
     /**
-     * Csapat hozzáadása a kupához
-     * Csak a cup creator-ja lehet
+     * 2.6: delete with its teams and matches. A cup with a played match is deleted by an admin only (D7).
+     * Team events keep existing: {@code team_events.cup_match_id} is {@code ON DELETE SET NULL}.
      */
+    @Transactional
+    public void deleteCup(UUID cupId, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        if (!userAccessService.isAdmin(actor) && cupMatchRepository.existsByCup_IdAndPlayedTrue(cupId)) {
+            throw new ConflictException("error.cup.has_played_matches", new Object[0],
+                    "A cup with played matches can only be deleted by an admin.");
+        }
+        // Matches first: they reference the cup teams.
+        cupMatchRepository.deleteAll(cup.getMatches());
+        cupMatchRepository.flush();
+        cup.getMatches().clear();
+        cupRepository.delete(cup);
+
+        audit("CUP_DELETED", actor, "CUP", cupId, cupId, String.format("Cup '%s' deleted", cup.getName()));
+    }
+
+    // ===== Teams =====
+
+    @Transactional(readOnly = true)
+    public List<CupTeamResponse> listTeams(UUID cupId, User actor, UserRole view) {
+        Cup cup = loadViewableCup(cupId, actor, view);
+        Set<UUID> own = access.accessibleTeamIds(actor, view);
+        return cup.getTeams().stream().sorted(TEAM_ORDER).map(team -> mapTeam(team, own)).toList();
+    }
+
     @Transactional
     public CupTeamResponse addTeamToCup(UUID cupId, CupTeamCreateRequest request, User actor) {
-        // Cup létezésének és jogosultságének ellenőrzése
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        String name = requireName(request.name(), "Team name cannot be empty");
+        Team realTeam = resolveRealTeam(request.realTeamId(), actor);
+        requireUniqueTeam(cupId, name, realTeam, null);
 
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can add teams"
-            );
-        }
+        CupTeam team = new CupTeam();
+        team.setCup(cup);
+        team.setName(name);
+        team.setRealTeam(realTeam);
+        CupTeam saved = cupTeamRepository.save(team);
 
-        // Validáció
-        if (request.name() == null || request.name().isBlank()) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{"name"},
-                    "Team name cannot be empty"
-            );
-        }
-
-        // Ha realTeamId meg van adva, ellenőrzés
-        Team realTeam = null;
-        if (request.realTeamId() != null) {
-            realTeam = teamRepository.findById(request.realTeamId())
-                    .orElseThrow(() -> new NotFoundException(
-                            "error.team.not_found",
-                            new Object[]{request.realTeamId()},
-                            "Team not found: " + request.realTeamId()
-                    ));
-        }
-
-        // CupTeam létrehozása
-        CupTeam cupTeam = new CupTeam();
-        cupTeam.setCup(cup);
-        cupTeam.setName(request.name());
-        cupTeam.setRealTeam(realTeam);
-
-        CupTeam savedTeam = cupTeamRepository.save(cupTeam);
-
-        // Audit log
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Team added to cup: cupId={}, teamId={}, teamName={}")
-                .addArgument(cupId)
-                .addArgument(savedTeam.getId())
-                .addArgument(request.name())
-                .addKeyValue("event_type", "TEAM_ADDED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("team_id", savedTeam.getId())
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "TEAM_ADDED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_TEAM",
-                savedTeam.getId().toString(),
-                String.format("Team '%s' added to cup '%s'", request.name(), cup.getName())
-        );
-
-        return mapCupTeamToResponse(savedTeam);
+        audit("TEAM_ADDED", actor, "CUP_TEAM", saved.getId(), cupId,
+                String.format("Team '%s' added to cup '%s'", name, cup.getName()));
+        return mapTeam(saved, access.accessibleTeamIds(actor, null));
     }
 
-    /**
-     * Meccs ütemezése a kupához
-     * Csak a cup creator-ja lehet
-     */
+    /** Rename or relink a cup team. {@code realTeamId == null} removes the link. */
+    @Transactional
+    public CupTeamResponse updateTeam(UUID cupId, UUID teamId, CupTeamCreateRequest request, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupTeam team = access.requireCupTeam(cupId, teamId);
+        String name = requireName(request.name(), "Team name cannot be empty");
+
+        UUID currentRealTeamId = team.getRealTeam() != null ? team.getRealTeam().getId() : null;
+        // Keeping the current link needs no check (CU3 only guards a new link).
+        Team realTeam = Objects.equals(request.realTeamId(), currentRealTeamId)
+                ? team.getRealTeam()
+                : resolveRealTeam(request.realTeamId(), actor);
+        requireUniqueTeam(cupId, name, realTeam, teamId);
+
+        team.setName(name);
+        team.setRealTeam(realTeam);
+        CupTeam saved = cupTeamRepository.save(team);
+
+        audit("CUP_TEAM_UPDATED", actor, "CUP_TEAM", teamId, cupId,
+                String.format("Team '%s' updated in cup '%s'", name, cup.getName()));
+        return mapTeam(saved, access.accessibleTeamIds(actor, null));
+    }
+
+    @Transactional
+    public void deleteTeam(UUID cupId, UUID teamId, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupTeam team = access.requireCupTeam(cupId, teamId);
+
+        long referencedMatches = cupMatchRepository.countByCupIdAndTeamId(cupId, teamId);
+        if (referencedMatches > 0) {
+            throw new BadRequestException("error.cupteam.referenced_by_matches", new Object[]{referencedMatches},
+                    "Cannot delete team because it is referenced by " + referencedMatches + " match(es)");
+        }
+        cupTeamRepository.delete(team);
+
+        audit("CUP_TEAM_DELETED", actor, "CUP_TEAM", teamId, cupId,
+                String.format("Team '%s' deleted from cup '%s'", team.getName(), cup.getName()));
+    }
+
+    // ===== Matches =====
+
+    @Transactional(readOnly = true)
+    public List<CupMatchResponse> listMatches(UUID cupId, User actor, UserRole view) {
+        Cup cup = loadViewableCup(cupId, actor, view);
+        Set<UUID> own = access.accessibleTeamIds(actor, view);
+        Set<UUID> visible = visibleRealMatchIds(actor, cup.getMatches());
+        return cup.getMatches().stream().sorted(MATCH_ORDER).map(match -> mapMatch(match, visible, own)).toList();
+    }
+
     @Transactional
     public CupMatchResponse scheduleMatch(UUID cupId, CupMatchScheduleRequest request, User actor) {
-        // Cup létezésének és jogosultságának ellenőrzése
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupTeam home = access.requireCupTeam(cupId, request.homeTeamId());
+        CupTeam away = access.requireCupTeam(cupId, request.awayTeamId());
+        requireDifferentTeams(home, away);
 
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can schedule matches"
-            );
-        }
-
-        // Csapatok létezésének ellenőrzése
-        CupTeam homeTeam = cupTeamRepository.findById(request.homeTeamId())
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{request.homeTeamId()},
-                        "Home team not found"
-                ));
-
-        CupTeam awayTeam = cupTeamRepository.findById(request.awayTeamId())
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{request.awayTeamId()},
-                        "Away team not found"
-                ));
-
-        // Validáció: home != away
-        if (request.homeTeamId().equals(request.awayTeamId())) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{"teams"},
-                    "Home team and away team cannot be the same"
-            );
-        }
-
-        // Validáció: nincs már ilyen mérkőzés
-        if (cupMatchRepository.existsByCup_IdAndHomeTeam_IdAndAwayTeam_Id(
-                cupId, request.homeTeamId(), request.awayTeamId())) {
-            throw new BadRequestException(
-                    "error.validation.duplicate_match",
-                    new Object[]{},
-                    "This match already exists in the cup"
-            );
-        }
-
-        // CupMatch létrehozása
         CupMatch match = new CupMatch();
         match.setCup(cup);
-        match.setHomeTeam(homeTeam);
-        match.setAwayTeam(awayTeam);
+        match.setHomeTeam(home);
+        match.setAwayTeam(away);
         match.setScheduledAt(request.scheduledAt());
         match.setPlayed(false);
+        match.setLeg(freeLeg(cupId, home, away, null));
+        CupMatch saved = cupMatchRepository.save(match);
 
-        CupMatch savedMatch = cupMatchRepository.save(match);
-
-        // Audit log
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Match scheduled: cupId={}, matchId={}, home={}, away={}")
-                .addArgument(cupId)
-                .addArgument(savedMatch.getId())
-                .addArgument(homeTeam.getName())
-                .addArgument(awayTeam.getName())
-                .addKeyValue("event_type", "MATCH_SCHEDULED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", savedMatch.getId())
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "MATCH_SCHEDULED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                savedMatch.getId().toString(),
-                String.format("Match scheduled: %s vs %s in cup '%s'",
-                        homeTeam.getName(), awayTeam.getName(), cup.getName())
-        );
-
-        return mapCupMatchToResponse(savedMatch);
+        audit("MATCH_SCHEDULED", actor, "CUP_MATCH", saved.getId(), cupId,
+                String.format("Match scheduled: %s vs %s in cup '%s'", home.getName(), away.getName(), cup.getName()));
+        return mapMatch(saved, actor);
     }
 
-    /**
-     * Meccs eredményének rögzítése
-     * Csak a cup creator-ja lehet
-     */
+    @Transactional
+    public CupMatchResponse updateMatch(UUID cupId, UUID matchId, CupMatchScheduleRequest request, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
+        CupTeam home = access.requireCupTeam(cupId, request.homeTeamId());
+        CupTeam away = access.requireCupTeam(cupId, request.awayTeamId());
+        requireDifferentTeams(home, away);
+
+        // Same pairing (in either direction): the match keeps its leg. A new pairing gets a free one.
+        if (!samePairing(match, home, away)) {
+            match.setLeg(freeLeg(cupId, home, away, matchId));
+        }
+        match.setHomeTeam(home);
+        match.setAwayTeam(away);
+        match.setScheduledAt(request.scheduledAt());
+        CupMatch saved = cupMatchRepository.save(match);
+
+        audit("CUP_MATCH_UPDATED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Match updated in cup '%s'", cup.getName()));
+        return mapMatch(saved, actor);
+    }
+
+    @Transactional
+    public void deleteMatch(UUID cupId, UUID matchId, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
+        cupMatchRepository.delete(match);
+
+        audit("CUP_MATCH_DELETED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Match deleted from cup '%s'", cup.getName()));
+    }
+
     @Transactional
     public CupMatchResponse recordScore(UUID cupId, UUID matchId, UpdateMatchScoreRequest request, User actor) {
-        // Cup és match létezésének ellenőrzése
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can record scores"
-            );
-        }
-
-        CupMatch match = cupMatchRepository.findByIdAndCup_Id(matchId, cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupmatch.not_found",
-                        new Object[]{matchId},
-                        "Match not found in this cup"
-                ));
-
-        // Score validáció
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
         if (request.homeScore() < 0 || request.awayScore() < 0) {
-            throw new BadRequestException(
-                    "error.validation.negative_score",
-                    new Object[]{},
-                    "Scores cannot be negative"
-            );
+            throw new BadRequestException("error.validation.negative_score", new Object[]{}, "Scores cannot be negative");
         }
-
-        // Score frissítése
         match.setHomeScore(request.homeScore());
         match.setAwayScore(request.awayScore());
         match.setPlayed(true);
+        CupMatch saved = cupMatchRepository.save(match);
 
-        CupMatch updatedMatch = cupMatchRepository.save(match);
-
-        // Audit log
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Score recorded: cupId={}, matchId={}, score={}-{}")
-                .addArgument(cupId)
-                .addArgument(matchId)
-                .addArgument(request.homeScore())
-                .addArgument(request.awayScore())
-                .addKeyValue("event_type", "CUP_MATCH_RESULT_UPDATED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", matchId)
-                .addKeyValue("home_score", request.homeScore())
-                .addKeyValue("away_score", request.awayScore())
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_MATCH_RESULT_UPDATED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                matchId.toString(),
-                String.format("Score recorded: %s %d-%d %s in cup '%s'",
-                        match.getHomeTeam().getName(),
-                        request.homeScore(),
-                        request.awayScore(),
-                        match.getAwayTeam().getName(),
-                        cup.getName())
-        );
-
-        return mapCupMatchToResponse(updatedMatch);
+        audit("CUP_MATCH_RESULT_UPDATED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Score recorded: %s %d-%d %s in cup '%s'", match.getHomeTeam().getName(),
+                        request.homeScore(), request.awayScore(), match.getAwayTeam().getName(), cup.getName()));
+        return mapMatch(saved, actor);
     }
 
     /**
-     * Valós meccs összekapcsolása a Cup meccshez
+     * 2.5: the match becomes "not played" again. On a match with no result nothing changes (D2):
+     * a second manager on an old screen gets no error.
+     */
+    @Transactional
+    public void clearScore(UUID cupId, UUID matchId, User actor) {
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
+        if (!match.isPlayed()) {
+            return;
+        }
+        match.setPlayed(false);
+        match.setHomeScore(null);
+        match.setAwayScore(null);
+        cupMatchRepository.save(match);
+
+        audit("CUP_MATCH_SCORE_CLEARED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Score cleared: %s vs %s in cup '%s'", match.getHomeTeam().getName(),
+                        match.getAwayTeam().getName(), cup.getName()));
+    }
+
+    // ===== Analysed match link (2.1, CU5) =====
+
+    /**
+     * Links an analysed match. Manager only, the caller must see the match, and the match must be played
+     * by one of the cup match's real teams.
      */
     @Transactional
     public CupMatchResponse linkRealMatch(UUID cupId, UUID matchId, UUID realMatchId, User actor) {
-        // Cup és match létezésének ellenőrzése
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
 
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can link real matches"
-            );
+        Set<UUID> cupRealTeams = realTeamIds(match);
+        if (cupRealTeams.isEmpty()) {
+            throw new BadRequestException("error.cup.match.no_real_team", new Object[0],
+                    "Neither side of this cup match is linked to a real team.");
         }
-
-        CupMatch match = cupMatchRepository.findByIdAndCup_Id(matchId, cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupmatch.not_found",
-                        new Object[]{matchId},
-                        "Match not found in this cup"
-                ));
-
-        // Real match létezésének ellenőrzése
-        Match realMatch = null;
-        if (realMatchId != null) {
-            realMatch = matchRepository.findById(realMatchId)
-                    .orElseThrow(() -> new NotFoundException(
-                            "error.match.not_found",
-                            new Object[]{realMatchId},
-                            "Match not found: " + realMatchId
-                    ));
+        Match realMatch = matchRepository.findById(realMatchId)
+                .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{realMatchId},
+                        "Match not found: " + realMatchId));
+        userAccessService.requireMatchAccess(actor, realMatchId);
+        boolean sameTeam = (realMatch.getHomeTeam() != null && cupRealTeams.contains(realMatch.getHomeTeam().getId()))
+                || (realMatch.getAwayTeam() != null && cupRealTeams.contains(realMatch.getAwayTeam().getId()));
+        if (!sameTeam) {
+            throw new BadRequestException("error.cup.match.real_match_team_mismatch", new Object[0],
+                    "The analysed match was not played by a team of this cup match.");
         }
 
         match.setRealMatch(realMatch);
-        CupMatch updatedMatch = cupMatchRepository.save(match);
+        CupMatch saved = cupMatchRepository.save(match);
 
-        // Audit log
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Real match linked: cupId={}, matchId={}, realMatchId={}")
-                .addArgument(cupId)
-                .addArgument(matchId)
-                .addArgument(realMatchId)
-                .addKeyValue("event_type", "CUP_MATCH_LINKED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", matchId)
-                .addKeyValue("real_match_id", realMatchId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_MATCH_LINKED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                matchId.toString(),
-                String.format("Real match linked to cup match in cup '%s'", cup.getName())
-        );
-
-        return mapCupMatchToResponse(updatedMatch);
+        audit("CUP_MATCH_LINKED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Real match linked to cup match in cup '%s'", cup.getName()));
+        return mapMatch(saved, actor);
     }
 
-    /**
-     * Kupacsapat módosítása (név vagy realTeam módosítása/unlink)
-     * Csak cup creator-ja lehet
-     */
-    @Transactional
-    public CupTeamResponse updateTeam(UUID cupId, UUID teamId, CupTeamCreateRequest request, User actor) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can modify teams"
-            );
-        }
-
-        CupTeam team = cupTeamRepository.findById(teamId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{teamId},
-                        "Cup team not found: " + teamId
-                ));
-
-        if (!team.getCup().getId().equals(cupId)) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{},
-                    "Team does not belong to the specified cup"
-            );
-        }
-
-        if (request.name() == null || request.name().isBlank()) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{"name"},
-                    "Team name cannot be empty"
-            );
-        }
-
-        team.setName(request.name());
-
-        // realTeamId can be null => unlink
-        if (request.realTeamId() != null) {
-            Team realTeam = teamRepository.findById(request.realTeamId())
-                    .orElseThrow(() -> new NotFoundException(
-                            "error.team.not_found",
-                            new Object[]{request.realTeamId()},
-                            "Team not found: " + request.realTeamId()
-                    ));
-            team.setRealTeam(realTeam);
-        } else {
-            team.setRealTeam(null);
-        }
-
-        CupTeam updated = cupTeamRepository.save(team);
-
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Cup team updated: cupId={}, teamId={}, name={}")
-                .addArgument(cupId)
-                .addArgument(teamId)
-                .addArgument(request.name())
-                .addKeyValue("event_type", "CUP_TEAM_UPDATED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("team_id", teamId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_TEAM_UPDATED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_TEAM",
-                teamId.toString(),
-                String.format("Team '%s' updated in cup '%s'", request.name(), cup.getName())
-        );
-
-        return mapCupTeamToResponse(updated);
-    }
-
-    /**
-     * Kupacsapat törlése
-     */
-    @Transactional
-    public void deleteTeam(UUID cupId, UUID teamId, User actor) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can delete teams"
-            );
-        }
-
-        CupTeam team = cupTeamRepository.findById(teamId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{teamId},
-                        "Cup team not found: " + teamId
-                ));
-
-        if (!team.getCup().getId().equals(cupId)) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{},
-                    "Team does not belong to the specified cup"
-            );
-        }
-
-        // Ne töröljük, ha bármely meccs hivatkozik rá
-        long referencedMatches = cupMatchRepository.countByCupIdAndTeamId(cupId, teamId);
-        if (referencedMatches > 0) {
-            throw new BadRequestException(
-                    "error.cupteam.referenced_by_matches",
-                    new Object[]{referencedMatches},
-                    "Cannot delete team because it is referenced by " + referencedMatches + " match(es)"
-            );
-        }
-
-        cupTeamRepository.delete(team);
-
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Cup team deleted: cupId={}, teamId={}")
-                .addArgument(cupId)
-                .addArgument(teamId)
-                .addKeyValue("event_type", "CUP_TEAM_DELETED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("team_id", teamId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_TEAM_DELETED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_TEAM",
-                teamId.toString(),
-                String.format("Team '%s' deleted from cup '%s'", team.getName(), cup.getName())
-        );
-    }
-
-    /**
-     * Meccs módosítása (teams/scheduledAt)
-     */
-    @Transactional
-    public CupMatchResponse updateMatch(UUID cupId, UUID matchId, CupMatchScheduleRequest request, User actor) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can modify matches"
-            );
-        }
-
-        CupMatch match = cupMatchRepository.findByIdAndCup_Id(matchId, cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupmatch.not_found",
-                        new Object[]{matchId},
-                        "Match not found in this cup"
-                ));
-
-        CupTeam homeTeam = cupTeamRepository.findById(request.homeTeamId())
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{request.homeTeamId()},
-                        "Home team not found"
-                ));
-
-        CupTeam awayTeam = cupTeamRepository.findById(request.awayTeamId())
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupteam.not_found",
-                        new Object[]{request.awayTeamId()},
-                        "Away team not found"
-                ));
-
-        if (!homeTeam.getCup().getId().equals(cupId) || !awayTeam.getCup().getId().equals(cupId)) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{},
-                    "Teams must belong to the same cup"
-            );
-        }
-
-        if (request.homeTeamId().equals(request.awayTeamId())) {
-            throw new BadRequestException(
-                    "error.validation.invalid_request",
-                    new Object[]{"teams"},
-                    "Home team and away team cannot be the same"
-            );
-        }
-
-        // Duplicate check: find any existing match with same teams
-        Optional<CupMatch> existing = cupMatchRepository.findByCup_IdAndHomeTeam_IdAndAwayTeam_Id(cupId, request.homeTeamId(), request.awayTeamId());
-        if (existing.isPresent() && !existing.get().getId().equals(matchId)) {
-            throw new BadRequestException(
-                    "error.validation.duplicate_match",
-                    new Object[]{},
-                    "This match already exists in the cup"
-            );
-        }
-
-        match.setHomeTeam(homeTeam);
-        match.setAwayTeam(awayTeam);
-        match.setScheduledAt(request.scheduledAt());
-
-        CupMatch updated = cupMatchRepository.save(match);
-
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Cup match updated: cupId={}, matchId={}")
-                .addArgument(cupId)
-                .addArgument(matchId)
-                .addKeyValue("event_type", "CUP_MATCH_UPDATED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", matchId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_MATCH_UPDATED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                matchId.toString(),
-                String.format("Match updated in cup '%s'", cup.getName())
-        );
-
-        return mapCupMatchToResponse(updated);
-    }
-
-    /**
-     * Meccs törlése
-     */
-    @Transactional
-    public void deleteMatch(UUID cupId, UUID matchId, User actor) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can delete matches"
-            );
-        }
-
-        CupMatch match = cupMatchRepository.findByIdAndCup_Id(matchId, cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupmatch.not_found",
-                        new Object[]{matchId},
-                        "Match not found in this cup"
-                ));
-
-        cupMatchRepository.delete(match);
-
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Cup match deleted: cupId={}, matchId={}")
-                .addArgument(cupId)
-                .addArgument(matchId)
-                .addKeyValue("event_type", "CUP_MATCH_DELETED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", matchId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
-
-        auditEventService.record(
-                "CUP_MATCH_DELETED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                matchId.toString(),
-                String.format("Match deleted from cup '%s'", cup.getName())
-        );
-    }
-
-    /**
-     * Real match unlink (set to null)
-     */
     @Transactional
     public CupMatchResponse unlinkRealMatch(UUID cupId, UUID matchId, User actor) {
-        Cup cup = cupRepository.findById(cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cup.not_found",
-                        new Object[]{cupId},
-                        "Cup not found: " + cupId
-                ));
-
-        if (!cup.getCreatedBy().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
-                    "error.auth.forbidden",
-                    new Object[0],
-                    "Only cup creator can unlink real matches"
-            );
-        }
-
-        CupMatch match = cupMatchRepository.findByIdAndCup_Id(matchId, cupId)
-                .orElseThrow(() -> new NotFoundException(
-                        "error.cupmatch.not_found",
-                        new Object[]{matchId},
-                        "Match not found in this cup"
-                ));
-
+        Cup cup = access.requireCup(cupId);
+        access.requireManager(cup, actor);
+        CupMatch match = access.requireCupMatch(cupId, matchId);
         match.setRealMatch(null);
-        CupMatch updated = cupMatchRepository.save(match);
+        CupMatch saved = cupMatchRepository.save(match);
 
-        String traceId = MDC.get("traceId");
-        log.atInfo()
-                .setMessage("Real match unlinked: cupId={}, matchId={}")
-                .addArgument(cupId)
-                .addArgument(matchId)
-                .addKeyValue("event_type", "CUP_MATCH_UNLINKED")
-                .addKeyValue("cup_id", cupId)
-                .addKeyValue("match_id", matchId)
-                .addKeyValue("actor_id", actor.getId())
-                .addKeyValue("trace_id", traceId)
-                .log();
+        audit("CUP_MATCH_UNLINKED", actor, "CUP_MATCH", matchId, cupId,
+                String.format("Real match unlinked in cup '%s'", cup.getName()));
+        return mapMatch(saved, actor);
+    }
 
-        auditEventService.record(
-                "CUP_MATCH_UNLINKED",
-                actor.getId(),
-                actor.getUserRole(),
-                "CUP_MATCH",
-                matchId.toString(),
-                String.format("Real match unlinked in cup '%s'", cup.getName())
-        );
+    /** 2.3: the cups an analysed match belongs to, only those the caller can see. */
+    @Transactional(readOnly = true)
+    public List<MatchCupLinkResponse> listCupLinksForMatch(UUID realMatchId, User actor, UserRole view) {
+        userAccessService.requireMatchAccess(actor, realMatchId);
+        return cupMatchRepository.findByRealMatchIdWithCup(realMatchId).stream()
+                .filter(cupMatch -> access.canView(cupMatch.getCup(), actor, view))
+                .map(cupMatch -> new MatchCupLinkResponse(cupMatch.getCup().getId(), cupMatch.getCup().getName(), cupMatch.getId()))
+                .toList();
+    }
 
-        return mapCupMatchToResponse(updated);
+    // ===== Standings =====
+
+    @Transactional(readOnly = true)
+    public List<CupStandingsRowResponse> getStandings(UUID cupId, User actor, UserRole view) {
+        Cup cup = loadViewableCup(cupId, actor, view);
+        Set<UUID> accessible = access.accessibleTeamIds(actor, view);
+        Set<UUID> ownCupTeamIds = cup.getTeams().stream()
+                .filter(team -> isOwn(team, accessible))
+                .map(CupTeam::getId)
+                .collect(Collectors.toSet());
+        return standingsService.calculateStandings(cupId, cup.getTeams(), ownCupTeamIds);
+    }
+
+    // ===== List =====
+
+    @Transactional(readOnly = true)
+    public PageResponse<CupListItem> listAllCups(User actor, UserRole view, List<UUID> requestedTeamIds, Integer page, Integer size) {
+        PageResponse<CupListItem> result = findCupPage(actor, view, requestedTeamIds, page, size);
+        if (result.items().isEmpty()) {
+            return result;
+        }
+        List<CupListItem> items = result.items().stream()
+                .map(item -> item.withCanManage(access.canManage(item.createdById(), actor, view)))
+                .toList();
+        return new PageResponse<>(items, result.page(), result.size(), result.total(), result.totalPages());
+    }
+
+    private PageResponse<CupListItem> findCupPage(User actor, UserRole view, List<UUID> requestedTeamIds, Integer page, Integer size) {
+        int resolvedPage = PageQuery.page(page);
+        int resolvedSize = PageQuery.size(size);
+        if (actor == null || actor.getId() == null) {
+            return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
+        }
+        var pageable = PageQuery.of(resolvedPage, resolvedSize);
+        boolean seeAll = access.isAdminView(actor, view);
+        boolean explicitTeamFilter = requestedTeamIds != null && !requestedTeamIds.isEmpty();
+        if (seeAll && !explicitTeamFilter) {
+            return PageQuery.envelope(cupRepository.findListItems(pageable), resolvedPage, resolvedSize,
+                    cupRepository.countListItems());
+        }
+        if (seeAll) {
+            Set<UUID> teamIds = requestedTeamIds.stream()
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (teamIds.isEmpty()) {
+                return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
+            }
+            return PageQuery.envelope(cupRepository.findListItemsContainingTeams(teamIds, pageable), resolvedPage,
+                    resolvedSize, cupRepository.countListItemsContainingTeams(teamIds));
+        }
+        if (view == UserRole.PARENT && !explicitTeamFilter) {
+            return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
+        }
+        Set<UUID> accessible = access.accessibleTeamIds(actor, view);
+        Set<UUID> teamIds = explicitTeamFilter
+                ? requestedTeamIds.stream().filter(accessible::contains).collect(Collectors.toCollection(LinkedHashSet::new))
+                : accessible;
+        if (explicitTeamFilter && teamIds.isEmpty()) {
+            return PageQuery.envelope(List.of(), resolvedPage, resolvedSize, 0);
+        }
+        if (teamIds.isEmpty()) {
+            return PageQuery.envelope(cupRepository.findListItemsCreatedBy(actor.getId(), pageable), resolvedPage,
+                    resolvedSize, cupRepository.countListItemsCreatedBy(actor.getId()));
+        }
+        if (explicitTeamFilter) {
+            return PageQuery.envelope(cupRepository.findListItemsContainingTeams(teamIds, pageable), resolvedPage,
+                    resolvedSize, cupRepository.countListItemsContainingTeams(teamIds));
+        }
+        return PageQuery.envelope(cupRepository.findListItemsForTeams(actor.getId(), teamIds, pageable), resolvedPage,
+                resolvedSize, cupRepository.countListItemsForTeams(actor.getId(), teamIds));
+    }
+
+    // ===== Checks =====
+
+    @Transactional(readOnly = true)
+    public void requireCupViewer(UUID cupId, User actor, UserRole view) {
+        loadViewableCup(cupId, actor, view);
+    }
+
+    private Cup loadViewableCup(UUID cupId, User actor, UserRole view) {
+        Cup cup = access.requireCup(cupId);
+        access.requireViewer(cup, actor, view);
+        return cup;
+    }
+
+    /** CU8: trimmed, never blank. */
+    private static String requireName(String raw, String fallback) {
+        String name = raw == null ? "" : raw.trim();
+        if (name.isEmpty()) {
+            throw new BadRequestException("error.validation.invalid_request", new Object[]{"name"}, fallback);
+        }
+        return name;
+    }
+
+    /** CU3: the real team must exist and the caller must run it. */
+    private Team resolveRealTeam(UUID realTeamId, User actor) {
+        if (realTeamId == null) {
+            return null;
+        }
+        Team realTeam = teamRepository.findById(realTeamId)
+                .orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{realTeamId},
+                        "Team not found: " + realTeamId));
+        access.requireLinkableRealTeam(actor, realTeam);
+        return realTeam;
+    }
+
+    /** CU12: one name and one real team only once per cup. {@code selfId} is the team being edited. */
+    private void requireUniqueTeam(UUID cupId, String name, Team realTeam, UUID selfId) {
+        boolean nameTaken = cupTeamRepository.findSameName(cupId, name).stream()
+                .anyMatch(other -> !other.getId().equals(selfId));
+        if (nameTaken) {
+            throw new ConflictException("error.cup.team.name_taken", new Object[]{name},
+                    "This team is already in the cup: " + name);
+        }
+        if (realTeam != null) {
+            boolean realTeamTaken = cupTeamRepository.findByCup_IdAndRealTeam_Id(cupId, realTeam.getId()).stream()
+                    .anyMatch(other -> !other.getId().equals(selfId));
+            if (realTeamTaken) {
+                throw new ConflictException("error.cup.team.real_team_taken", new Object[]{realTeam.getName()},
+                        "This team is already in the cup: " + realTeam.getName());
+            }
+        }
+    }
+
+    private static void requireDifferentTeams(CupTeam home, CupTeam away) {
+        if (home.getId().equals(away.getId())) {
+            throw new BadRequestException("error.validation.invalid_request", new Object[]{"teams"},
+                    "Home team and away team cannot be the same");
+        }
     }
 
     /**
-     * Az összes kupa listázása
+     * CU7 + 2.7: A–B and B–A are the same pairing. The first match is leg 1, the second is the return match
+     * (leg 2), a third is refused. {@code selfId} is the match being edited.
      */
-    @Transactional(readOnly = true)
-    public List<CupResponse> listAllCups() {
-        return cupRepository.findAll().stream()
-                .map(this::mapCupToResponse)
-                .collect(Collectors.toList());
+    private short freeLeg(UUID cupId, CupTeam home, CupTeam away, UUID selfId) {
+        Set<Short> usedLegs = cupMatchRepository.findPairing(cupId, home.getId(), away.getId()).stream()
+                .filter(other -> !other.getId().equals(selfId))
+                .map(CupMatch::getLeg)
+                .collect(Collectors.toSet());
+        if (!usedLegs.contains((short) 1)) {
+            return 1;
+        }
+        if (!usedLegs.contains((short) 2)) {
+            return 2;
+        }
+        throw new ConflictException("error.cup.match.duplicate_pairing", new Object[]{home.getName(), away.getName()},
+                "These teams already play each other twice in this cup.");
     }
 
-    // ===== Mapping utilities =====
-
-    private CupResponse mapCupToResponse(Cup cup) {
-        // Simple user response with just basic info
-        UserResponse createdByResponse = new UserResponse(
-                cup.getCreatedBy().getId(),
-                cup.getCreatedBy().getEmail(),
-                cup.getCreatedBy().getFirstName(),
-                cup.getCreatedBy().getLastName(),
-                cup.getCreatedBy().getRole(),
-                cup.getCreatedBy().getCreatedAt(),
-                null  // teams - not needed for cup creator info
-        );
-
-        Set<CupTeamResponse> teamResponses = cup.getTeams().stream()
-                .map(this::mapCupTeamToResponse)
-                .collect(Collectors.toSet());
-
-        Set<CupMatchResponse> matchResponses = cup.getMatches().stream()
-                .map(this::mapCupMatchToResponse)
-                .collect(Collectors.toSet());
-
-        return new CupResponse(
-                cup.getId(),
-                cup.getName(),
-                cup.getCreatedAt(),
-                createdByResponse,
-                teamResponses,
-                matchResponses
-        );
+    private static boolean samePairing(CupMatch match, CupTeam home, CupTeam away) {
+        Set<UUID> before = Set.of(match.getHomeTeam().getId(), match.getAwayTeam().getId());
+        return before.equals(Set.of(home.getId(), away.getId()));
     }
 
-    private CupTeamResponse mapCupTeamToResponse(CupTeam team) {
+    private static Set<UUID> realTeamIds(CupMatch match) {
+        Set<UUID> ids = new HashSet<>();
+        if (match.getHomeTeam().getRealTeam() != null) {
+            ids.add(match.getHomeTeam().getRealTeam().getId());
+        }
+        if (match.getAwayTeam().getRealTeam() != null) {
+            ids.add(match.getAwayTeam().getRealTeam().getId());
+        }
+        return ids;
+    }
+
+    private static boolean isOwn(CupTeam team, Set<UUID> accessibleTeamIds) {
+        return team.getRealTeam() != null && accessibleTeamIds.contains(team.getRealTeam().getId());
+    }
+
+    /** Writes an application log line and an audit event. */
+    private void audit(String eventType, User actor, String entityType, UUID entityId, UUID cupId, String description) {
+        log.atInfo()
+                .setMessage("{}: cupId={}, entityId={}")
+                .addArgument(eventType)
+                .addArgument(cupId)
+                .addArgument(entityId)
+                .addKeyValue("event_type", eventType)
+                .addKeyValue("cup_id", cupId)
+                .addKeyValue("entity_id", entityId)
+                .addKeyValue("actor_id", actor.getId())
+                .addKeyValue("trace_id", MDC.get("traceId"))
+                .log();
+        auditEventService.record(eventType, actor.getId(), entityType, entityId.toString(), description);
+    }
+
+    // ===== Mapping =====
+
+    private CupResponse mapCup(Cup cup, User viewer, UserRole view) {
+        User createdBy = cup.getCreatedBy();
+        UserResponse createdByResponse = createdBy == null ? null : new UserResponse(
+                createdBy.getId(), null, createdBy.getFirstName(), createdBy.getLastName(), createdBy.getCreatedAt(), null);
+
+        Set<UUID> own = access.accessibleTeamIds(viewer, view);
+        List<CupTeamResponse> teams = cup.getTeams().stream().sorted(TEAM_ORDER).map(team -> mapTeam(team, own)).toList();
+        Set<UUID> visible = visibleRealMatchIds(viewer, cup.getMatches());
+        List<CupMatchResponse> matches = cup.getMatches().stream().sorted(MATCH_ORDER)
+                .map(match -> mapMatch(match, visible, own)).toList();
+
+        return new CupResponse(cup.getId(), cup.getName(), cup.getCreatedAt(), createdByResponse, teams, matches,
+                access.canManage(cup, viewer, view));
+    }
+
+    private CupTeamResponse mapTeam(CupTeam team, Set<UUID> accessibleTeamIds) {
         TeamResponse realTeamResponse = null;
         if (team.getRealTeam() != null) {
-            realTeamResponse = new TeamResponse(
-                    team.getRealTeam().getId(),
-                    team.getRealTeam().getName(),
-                    team.getRealTeam().getShortName(),
-                    team.getRealTeam().getLogoUrl(),
-                    null,  // players - not needed for simple team response
-                    null   // coaches - not needed for simple team response
-            );
+            var realTeam = team.getRealTeam();
+            var club = realTeam.getClub();
+            realTeamResponse = new TeamResponse(realTeam.getId(), realTeam.getName(), realTeam.getShortName(),
+                    realTeam.getLogoUrl(), club != null ? club.getId() : null, club != null ? club.getName() : null,
+                    null, null, null, null);
         }
-
-        return new CupTeamResponse(
-                team.getId(),
-                team.getName(),
-                realTeamResponse,
-                team.getCreatedAt()
-        );
+        return new CupTeamResponse(team.getId(), team.getName(), realTeamResponse, team.getCreatedAt(),
+                isOwn(team, accessibleTeamIds));
     }
 
-    private CupMatchResponse mapCupMatchToResponse(CupMatch match) {
-        CupTeamResponse homeTeamResponse = mapCupTeamToResponse(match.getHomeTeam());
-        CupTeamResponse awayTeamResponse = mapCupTeamToResponse(match.getAwayTeam());
+    private CupMatchResponse mapMatch(CupMatch match, User viewer) {
+        return mapMatch(match, visibleRealMatchIds(viewer, List.of(match)), access.accessibleTeamIds(viewer, null));
+    }
 
+    /** Null means no viewer (internal call): every linked match id stays visible. */
+    private Set<UUID> visibleRealMatchIds(User viewer, Collection<CupMatch> matches) {
+        if (viewer == null) {
+            return null;
+        }
+        if (matches == null || matches.isEmpty()) {
+            return Set.of();
+        }
+        List<UUID> ids = matches.stream()
+                .map(CupMatch::getRealMatch)
+                .filter(Objects::nonNull)
+                .map(Match::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        return ids.isEmpty() ? Set.of() : userAccessService.accessibleMatchIds(viewer, ids);
+    }
+
+    private CupMatchResponse mapMatch(CupMatch match, Set<UUID> visibleRealMatchIds, Set<UUID> accessibleTeamIds) {
         UUID realMatchId = match.getRealMatch() != null ? match.getRealMatch().getId() : null;
-
+        if (realMatchId != null && visibleRealMatchIds != null && !visibleRealMatchIds.contains(realMatchId)) {
+            realMatchId = null;
+        }
         return new CupMatchResponse(
                 match.getId(),
-                homeTeamResponse,
-                awayTeamResponse,
+                mapTeam(match.getHomeTeam(), accessibleTeamIds),
+                mapTeam(match.getAwayTeam(), accessibleTeamIds),
                 match.getHomeScore(),
                 match.getAwayScore(),
                 match.isPlayed(),
                 match.getScheduledAt(),
                 realMatchId,
-                match.getCreatedAt()
-        );
+                match.getCreatedAt(),
+                match.getLeg());
     }
 }
-
-
-
-

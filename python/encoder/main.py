@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 
@@ -12,7 +13,7 @@ import ffmpeg
 import pika
 from botocore.client import Config
 
-from defisheyer import Defisheyer
+from soccer_shared.lens_correction import LensCorrection
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,15 +33,6 @@ MINIO_PUBLIC_HOST = os.getenv("MINIO_PUBLIC_HOST", MINIO_HOST)
 MINIO_PUBLIC_PORT = int(os.getenv("MINIO_PUBLIC_PORT", "9000"))
 MOCK_MODE = os.getenv("MOCK", "false").lower() in ("true", "1", "yes")
 
-# Defish coefficients. Hardcoded because the camera is fixed; must match
-# python/ml/config.py (DEFISH_COEFFS, DEFISH_ZOOM) for the ML worker's bboxes
-# to line up with this defished video.
-DEFISH_COEFFS = [
-    float(x)
-    for x in os.getenv("DEFISH_COEFFS", "0.1200,-0.0400,0.0800,-0.1000").split(",")
-]
-DEFISH_ZOOM = float(os.getenv("DEFISH_ZOOM", "0.75"))
-
 # HLS output resolution. Hardcoded by request; the ML worker's
 # HLS_OUTPUT_WIDTH / HLS_OUTPUT_HEIGHT must match these.
 HLS_OUTPUT_WIDTH = int(os.getenv("HLS_OUTPUT_WIDTH", "1280"))
@@ -56,13 +48,15 @@ def _public_minio_url(bucket: str, key: str) -> str:
     )
     return f"{MINIO_PUBLIC_SCHEME}://{host_part}/{bucket}/{key}"
 
+MINIO_ACCESS_KEY = os.getenv("MINIO_ACCESS_KEY", "WORKER_USER")
+MINIO_SECRET_KEY = os.getenv("MINIO_SECRET_KEY", "dev-only-worker-secret")
 
 # Connect to MinIO
 s3 = boto3.client(
     "s3",
     endpoint_url=f"http://{MINIO_HOST}:9000",
-    aws_access_key_id="SPRING_BOOT_USER",
-    aws_secret_access_key="SuperSecretKey123",
+    aws_access_key_id=MINIO_ACCESS_KEY,
+    aws_secret_access_key=MINIO_SECRET_KEY,
     config=Config(signature_version="s3v4"),
     region_name="us-east-1",
 )
@@ -81,12 +75,16 @@ def _has_audio_stream(path: str) -> bool:
         return False
 
 
-def encode_video_to_hls(local_raw_path: str, local_m3u8_path: str) -> None:
-    """Defish the raw fisheye video frame-by-frame, then pipe rectified
+def encode_video_to_hls(
+    local_raw_path: str,
+    local_m3u8_path: str,
+    lens_correction: LensCorrection,
+) -> None:
+    """Lens-correct the raw video frame-by-frame, then pipe the corrected
     frames to ffmpeg which writes the HLS playlist + segments.
 
-    The ML worker also defisheys with the same coefficients, so its bboxes
-    line up with what the browser plays.
+    The ML worker corrects with the same lens settings (both read them from
+    the match message), so its bboxes line up with what the browser plays.
     """
     cap = cv2.VideoCapture(local_raw_path)
     if not cap.isOpened():
@@ -101,9 +99,8 @@ def encode_video_to_hls(local_raw_path: str, local_m3u8_path: str) -> None:
         f"[*] Source video: {width}x{height} @ {fps:.2f}fps, {total_frames} frames",
     )
 
-    defisheyer = Defisheyer(coefficients=DEFISH_COEFFS, zoom_factor=DEFISH_ZOOM)
-    defisheyer.initialize_maps(width, height)
-    logger.info("[*] Defish maps ready. Starting transcode...")
+    lens_correction.prepare_for_frame_size(width, height)
+    logger.info("[*] Lens correction ready. Starting transcode...")
 
     has_audio = _has_audio_stream(local_raw_path)
     logger.info(f"[*] Source has audio: {has_audio}")
@@ -136,21 +133,45 @@ def encode_video_to_hls(local_raw_path: str, local_m3u8_path: str) -> None:
 
     process = out.overwrite_output().run_async(pipe_stdin=True, pipe_stderr=True)
 
+    # Read stderr in a background thread to prevent deadlock when buffers fill up
+    stderr_lines = []
+    def read_stderr():
+        try:
+            for line in iter(process.stderr.readline, b''):
+                if line:
+                    stderr_lines.append(line.decode('utf8', errors='ignore'))
+        except:
+            pass
+    
+    stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+    stderr_thread.start()
+
     frames_written = 0
     start_t = time.time()
+    last_heartbeat = start_t
     try:
         while True:
             ret, frame = cap.read()
             if not ret:
                 break
-            defished = defisheyer.undistort(frame)
+            corrected_frame = lens_correction.correct_frame(frame)
             try:
-                process.stdin.write(defished.tobytes())
+                process.stdin.write(corrected_frame.tobytes())
             except BrokenPipeError:
                 # ffmpeg died — re-raise after .wait() so we can read stderr.
                 logger.error("[!] ffmpeg pipe broke mid-encode")
                 break
             frames_written += 1
+            
+            # Send heartbeat every 30 seconds to keep RabbitMQ connection alive
+            current_time = time.time()
+            if current_time - last_heartbeat > 30:
+                try:
+                    connection.process_data_events()
+                except Exception as hb_err:
+                    logger.warning(f"[!] Heartbeat failed: {hb_err}")
+                last_heartbeat = current_time
+            
             if frames_written % 300 == 0:
                 elapsed = time.time() - start_t
                 fps_avg = frames_written / elapsed if elapsed > 0 else 0
@@ -168,9 +189,13 @@ def encode_video_to_hls(local_raw_path: str, local_m3u8_path: str) -> None:
                 process.stdin.close()
         except BrokenPipeError:
             pass
-        _, stderr = process.communicate()
+        process.wait()
+        
+        # Wait for stderr reader thread
+        stderr_thread.join(timeout=5)
+        
         if process.returncode != 0:
-            tail = (stderr or b"").decode("utf8", errors="ignore")[-2000:]
+            tail = '\n'.join(stderr_lines[-50:])
             logger.error(f"[!] ffmpeg exit {process.returncode}; stderr tail:\n{tail}")
             msg = f"ffmpeg failed with code {process.returncode}"
             raise RuntimeError(msg)
@@ -187,12 +212,18 @@ def process_encoding_callback(ch, method, properties, body):
     local_raw_path = None
     match_id = "UNKNOWN"
 
+    # Acked before anything can fail, so a broken message is reported once and not redelivered.
+    ch.basic_ack(delivery_tag=method.delivery_tag)
+
     try:
         message = json.loads(body)
         file_name = message.get("fileName")
         match_id = os.path.splitext(file_name)[0]
+        lens_correction = LensCorrection.from_message(message.get("lens"))
 
         logger.info(f"\n[➡] Received encoding request for: {file_name}")
+
+        logger.info(f"[*] Lens correction: {lens_correction.describe()}")
 
         if MOCK_MODE:
             logger.info(
@@ -224,7 +255,7 @@ def process_encoding_callback(ch, method, properties, body):
             m3u8_path = f"{work_dir}/playlist.m3u8"
 
             # 3. Defish + HLS encode
-            encode_video_to_hls(local_raw_path, m3u8_path)
+            encode_video_to_hls(local_raw_path, m3u8_path, lens_correction)
 
         # --- UPLOAD LOGIC (Runs for both Mock and Normal modes) ---
         logger.info(f"[*] Uploading HLS chunks from {work_dir} to MinIO...")
@@ -298,11 +329,11 @@ def process_encoding_callback(ch, method, properties, body):
             except OSError:
                 logger.warning(f"Could not delete temp raw file: {local_raw_path}")
 
-        ch.basic_ack(delivery_tag=method.delivery_tag)
-
+RABBITMQ_USER = os.getenv("RABBITMQ_USER", "admin")
+RABBITMQ_PASSWORD = os.getenv("RABBITMQ_PASSWORD", "password")
 
 # Connect to RabbitMQ
-credentials = pika.PlainCredentials("admin", "password")
+credentials = pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASSWORD)
 
 connection = None
 while True:
@@ -314,7 +345,7 @@ while True:
                 5672,
                 "/",
                 credentials,
-                heartbeat=0,
+                heartbeat=60,  # Send heartbeat every 60 seconds to keep connection alive
             ),
         )
         logger.info("[*] Successfully connected to RabbitMQ!")
