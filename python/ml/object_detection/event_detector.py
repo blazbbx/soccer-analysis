@@ -15,8 +15,7 @@ def detect_events(
     goal_lines: list[GoalLine] | None = None,
 ) -> dict[str, list[int]]:
     """The first frame of every goal, corner and free kick."""
-    if not goal_lines:
-        goal_lines = _default_goal_lines(pitch)
+    goal_lines = _with_default_goal_lines(goal_lines or [], pitch)
     seen = [p for p in ball_path if not p.filled]
     events: dict[str, list[int]] = {"goal": [], "corner": [], "freekick": []}
     corners = [
@@ -62,6 +61,23 @@ def _goal_before(
         ):
             goal = p
     return goal
+
+
+def _with_default_goal_lines(
+    goal_lines: list[GoalLine], pitch: PitchDimensions
+) -> list[GoalLine]:
+    """The confirmed goal lines, plus the default one on a short side without one."""
+    middle = pitch.length_in_meters / 2
+    lines = list(goal_lines)
+    for default in _default_goal_lines(pitch):
+        on_left = default[0][0] < middle
+        if not any((_middle_x(line) < middle) == on_left for line in goal_lines):
+            lines.append(default)
+    return lines
+
+
+def _middle_x(line: GoalLine) -> float:
+    return (line[0][0] + line[1][0]) / 2
 
 
 def _default_goal_lines(pitch: PitchDimensions) -> list[GoalLine]:

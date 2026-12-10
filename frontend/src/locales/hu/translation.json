@@ -486,7 +486,9 @@
       "indoor": "Fedett",
       "outdoor": "Szabadtéri"
     },
-    "fisheye": "Halszemoptikával rögzítve",
+    "fisheye": "Halszemoptikás vagy erősen nagy látószögű kamerával készült a felvétel?",
+    "fisheye-yes": "Igen",
+    "fisheye-no": "Nem",
     "camera": {
       "label": "Kamera",
       "add-option": "Kamera hozzáadása…",

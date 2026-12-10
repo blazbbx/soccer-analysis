@@ -3,6 +3,7 @@ import { MatchResponsePitchType } from '../api/generated/model/matchResponsePitc
 import futsalPlaceholder from '../assets/pitches/futsal-placeholder.svg';
 import smallSidedPlaceholder from '../assets/pitches/small-sided-placeholder.svg';
 import footballPlaceholder from '../assets/pitches/football-placeholder.svg';
+import { PITCH_H, PITCH_W } from '../constants/pitch';
 
 export type PitchDimensions = {
   lengthInMeters: number;
@@ -18,8 +19,8 @@ const MARGIN_X = 3;
 const MARGIN_Y = 2;
 
 export const FOOTBALL_PITCH: PitchDimensions = {
-  lengthInMeters: 105,
-  widthInMeters: 68,
+  lengthInMeters: PITCH_W,
+  widthInMeters: PITCH_H,
   placeholderImage: footballPlaceholder,
   isFootball: true,
 };

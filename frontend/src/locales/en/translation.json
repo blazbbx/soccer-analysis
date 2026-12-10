@@ -487,7 +487,9 @@
       "indoor": "Indoor",
       "outdoor": "Outdoor"
     },
-    "fisheye": "Recorded with a fisheye lens",
+    "fisheye": "Was it recorded with a fisheye or strong wide-angle lens?",
+    "fisheye-yes": "Yes",
+    "fisheye-no": "No",
     "camera": {
       "label": "Camera",
       "add-option": "Add a camera…",

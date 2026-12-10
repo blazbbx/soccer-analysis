@@ -54,7 +54,7 @@ class TrackingOutputWriter:
             f"ball_path_frames={len(ball_path)}, events={events}"
         )
         return {
-            "videoFps": int(self._video_fps),
+            "videoFps": round(self._video_fps, 3),
             "trackingData": tracking_data,
             "ballData": ball_data,
             "labelData": [events],

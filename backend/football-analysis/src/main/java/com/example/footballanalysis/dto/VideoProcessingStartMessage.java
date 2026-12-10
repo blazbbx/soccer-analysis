@@ -18,7 +18,7 @@ public record VideoProcessingStartMessage(
         LensCorrectionPayload lens,
         PitchPayload pitch,
         String venue,
-        // The goals the user confirmed (0-2). The ML worker does not read this yet: it sits in the
-        // contract so a consumer (e.g. the event detector) can use the real goal position.
+        // The goals the user confirmed (0-2). The ML worker takes the goal lines from them; a side
+        // without a confirmed goal falls back to the middle of that short side.
         List<Goal> goals
 ) {}

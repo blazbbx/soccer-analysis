@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type UIEvent } from "react";
 import {
   Autocomplete,
   Button,
@@ -10,14 +10,17 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAddCamera, getListCamerasQueryKey } from "../../../api/generated/cameras/cameras";
-import { useSearch } from "../../../api/generated/lens-catalog/lens-catalog";
+import { getSearchQueryKey, search } from "../../../api/generated/lens-catalog/lens-catalog";
 import type { CameraResponse } from "../../../api/generated/model/cameraResponse";
 import type { LensCatalogEntryResponse } from "../../../api/generated/model/lensCatalogEntryResponse";
 
 const SEARCH_DEBOUNCE_MS = 300;
+const PAGE_SIZE = 20;
+// The next page is requested this close to the bottom of the list, in pixels.
+const LOAD_MORE_THRESHOLD_PX = 80;
 
 interface AddCameraDialogProps {
   open: boolean;
@@ -42,12 +45,23 @@ export const AddCameraDialog = ({ open, onClose, onCameraAdded }: AddCameraDialo
     return () => clearTimeout(handle);
   }, [inputValue]);
 
-  // Only fetched while the dialog is open.
-  const { data, isFetching } = useSearch(
-    { query, page: 0, size: 20 },
-    { query: { enabled: open } },
-  );
-  const options = data?.content ?? [];
+  // Only fetched while the dialog is open; further pages load as the list is scrolled.
+  const { data, isFetching, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: [...getSearchQueryKey({ query }), "infinite"],
+    queryFn: ({ pageParam, signal }) => search({ query, page: pageParam, size: PAGE_SIZE }, { signal }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => (lastPage.last ? undefined : (lastPage.number ?? 0) + 1),
+    enabled: open,
+  });
+  const options = data?.pages.flatMap((page) => page.content ?? []) ?? [];
+
+  const handleListScroll = (event: UIEvent<HTMLElement>) => {
+    const list = event.currentTarget;
+    const nearBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - LOAD_MORE_THRESHOLD_PX;
+    if (nearBottom && hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage();
+    }
+  };
 
   const { mutate: addCamera, isPending } = useAddCamera();
 
@@ -97,7 +111,8 @@ export const AddCameraDialog = ({ open, onClose, onCameraAdded }: AddCameraDialo
           getOptionLabel={entryLabel}
           isOptionEqualToValue={(a, b) => a.id === b.id}
           getOptionKey={(option) => option.id ?? entryLabel(option)}
-          loading={isFetching}
+          loading={isFetching && options.length === 0}
+          slotProps={{ listbox: { onScroll: handleListScroll } }}
           noOptionsText={t("upload.camera.no-results")}
           loadingText={t("upload.camera.searching")}
           renderOption={({ key, ...props }, option) => (

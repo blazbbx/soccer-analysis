@@ -13,7 +13,8 @@ import java.util.UUID;
 @Table(
         name = "cameras",
         indexes = {
-                @Index(name = "idx_camera_owner", columnList = "owner_id")
+                @Index(name = "idx_camera_owner", columnList = "owner_id"),
+                @Index(name = "ux_camera_owner_catalog_entry", columnList = "owner_id, catalog_entry_id", unique = true)
         }
 )
 @Getter

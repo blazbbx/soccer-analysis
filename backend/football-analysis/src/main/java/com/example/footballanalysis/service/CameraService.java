@@ -1,7 +1,7 @@
 package com.example.footballanalysis.service;
 
+import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
-import com.example.footballanalysis.exception.UnauthorizedException;
 import com.example.footballanalysis.model.db.Camera;
 import com.example.footballanalysis.model.db.LensCatalogEntry;
 import com.example.footballanalysis.model.db.user.User;
@@ -12,6 +12,7 @@ import com.example.footballanalysis.repository.MatchRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,8 +38,9 @@ public class CameraService {
     /**
      * Copies a lens catalog entry into a camera owned by the user.
      * Idempotent: if the user already added this entry, the existing camera is returned.
+     * Not transactional: a failed insert would mark the transaction rollback-only, and the camera added by the
+     * concurrent request could not be read afterwards.
      */
-    @Transactional
     public CameraResponse addCameraFromCatalog(UUID catalogEntryId, User owner) {
         Camera existing = cameraRepository
                 .findByOwner_IdAndCatalogEntryId(owner.getId(), catalogEntryId)
@@ -62,7 +64,14 @@ public class CameraService {
         camera.setZoom(entry.getZoom());
         camera.setCatalogEntryId(entry.getId());
 
-        return toResponse(cameraRepository.save(camera));
+        try {
+            return toResponse(cameraRepository.saveAndFlush(camera));
+        } catch (DataIntegrityViolationException e) {
+            Camera added = cameraRepository
+                    .findByOwner_IdAndCatalogEntryId(owner.getId(), catalogEntryId)
+                    .orElseThrow(() -> e);
+            return toResponse(added);
+        }
     }
 
     @Transactional
@@ -86,7 +95,7 @@ public class CameraService {
                 ));
 
         if (!camera.getOwner().getId().equals(actor.getId())) {
-            throw new UnauthorizedException(
+            throw new ForbiddenException(
                     "error.auth.forbidden",
                     new Object[0],
                     "Only the camera owner can use this camera"

@@ -212,6 +212,9 @@ def process_encoding_callback(ch, method, properties, body):
     local_raw_path = None
     match_id = "UNKNOWN"
 
+    # Acked before anything can fail, so a broken message is reported once and not redelivered.
+    ch.basic_ack(delivery_tag=method.delivery_tag)
+
     try:
         message = json.loads(body)
         file_name = message.get("fileName")
@@ -219,10 +222,6 @@ def process_encoding_callback(ch, method, properties, body):
         lens_correction = LensCorrection.from_message(message.get("lens"))
 
         logger.info(f"\n[➡] Received encoding request for: {file_name}")
-        
-        # ACK immediately after receiving message, before encoding starts
-        # This prevents RabbitMQ from timing out during long encoding processes
-        ch.basic_ack(delivery_tag=method.delivery_tag)
 
         logger.info(f"[*] Lens correction: {lens_correction.describe()}")
 

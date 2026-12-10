@@ -20,6 +20,7 @@ import { CornerPreview } from "./CornerPreview";
 import {
   MatchSetupFields,
   DEFAULT_MATCH_SETUP,
+  isMatchSetupComplete,
   type MatchSetupValue,
   type PitchType,
   type VenueType,
@@ -152,16 +153,18 @@ export const UploadDialog = ({
   };
 
   const handleUpload = () => {
+    const { pitchType, venueType, hasFisheyeLens, cameraId } = matchSetup;
     if (!selectedFile || !homeTeamId || !awayTeamName || !matchDate) return;
+    if (pitchType === null || venueType === null || hasFisheyeLens === null) return;
     onUpload({
       file: selectedFile,
       homeTeamId,
       awayTeamName,
       matchDate,
-      pitchType: matchSetup.pitchType,
-      venueType: matchSetup.venueType,
-      hasFisheyeLens: matchSetup.hasFisheyeLens,
-      cameraId: matchSetup.hasFisheyeLens ? matchSetup.cameraId : null,
+      pitchType,
+      venueType,
+      hasFisheyeLens,
+      cameraId: hasFisheyeLens ? cameraId : null,
     });
   };
 
@@ -194,7 +197,7 @@ export const UploadDialog = ({
     homeTeamId &&
     awayTeamName &&
     matchDate &&
-    !(matchSetup.hasFisheyeLens && !matchSetup.cameraId);
+    isMatchSetupComplete(matchSetup);
 
   // ---------- Render helpers per phase ----------
 
