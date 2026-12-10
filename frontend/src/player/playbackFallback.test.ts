@@ -22,6 +22,8 @@ describe('PlaybackStore rAF-tartalék', () => {
     video.advanceTime(0.5);
     scheduler.frame(200);
     expect(ticks.map((t) => t.mediaTime)).toEqual([0.5]);
+    // a tartalék a folytonos pozíciót olvassa, nem egy megjelenített képkocka idejét
+    expect(ticks.map((t) => t.source)).toEqual(['position']);
   });
 
   it('ha az idő nem változott, nem ad ismétlődő tick-et', () => {

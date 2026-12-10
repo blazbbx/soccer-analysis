@@ -43,6 +43,23 @@ describe('createFrameSnapshotSource', () => {
     expect(snapshot.ball?.frame).toBe(50);
   });
 
+  it('az idővonal kezdetét levonja, és a megjelenített képkockát a pozíciótól eltérően kerekíti', () => {
+    const video = new FakeFrameVideo();
+    video.bufferedStart = 0.02; // hanggal az első kép nem 0-nál kezdődik
+    const playback = new PlaybackStore();
+    playback.attach(video);
+    const source = createFrameSnapshotSource(playback, tracking);
+    video.dispatchEvent(new Event('loadeddata'));
+
+    video.presentFrame(1.02); // a 50. képkocka ideje: (1,02 - 0,02) * 50 = 50
+    expect(source.getSnapshot().frame).toBe(50);
+
+    video.currentTime = 1.0; // seeked: pozíció, (1,0 - 0,02) * 50 = 49 -> 49. képkocka
+    expect(source.getSnapshot().frame).toBe(49);
+    video.currentTime = 1.019; // 49,95 képkocka: a kép még a 49., a kerekítés 50-et mutatna
+    expect(source.getSnapshot().frame).toBe(49);
+  });
+
   it('két tick között ugyanazt az objektumot adja vissza', () => {
     const { video, source } = setup();
     video.presentFrame(1);

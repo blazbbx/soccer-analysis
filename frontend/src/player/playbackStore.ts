@@ -1,5 +1,14 @@
+// A tick ideje kétféle lehet, és a képkockára váltás ezért kétféle kerekítést kér (trackingStore.timeToFrame):
+//   'frame'    egy megjelenített képkocka pontos ideje (requestVideoFrameCallback `mediaTime`), a legközelebbi képkocka;
+//   'position' folytonos lejátszási pozíció (ugrás, első kép, lekérdező tartalék, timeupdate), amely a képkocka
+//              belsejében is lehet; a megjelenített kép a pozíciónál nem későbbi legutóbbi képkocka.
+export type TickSource = 'frame' | 'position';
+
 export interface FrameTick {
   readonly mediaTime: number;
+  readonly source: TickSource;
+  // Az idővonal kezdete: az első képkocka ideje a lejátszó idővonalán (l. captureTimelineStart).
+  readonly timelineStart: number;
 }
 
 export interface FrameClock {
@@ -26,6 +35,7 @@ export interface PlaybackCommands {
 
 export interface VideoLike extends EventTarget {
   currentTime: number;
+  readonly buffered: { readonly length: number; start(index: number): number };
   readonly duration: number;
   readonly paused: boolean;
   playbackRate: number;
@@ -87,6 +97,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
   private video: VideoLike | null = null;
   private state: PlaybackState = INITIAL_STATE;
   private lastTickTime = 0;
+  private timelineStart = 0;
   private detachListeners: (() => void) | null = null;
   private readonly stateListeners = new Set<() => void>();
   private readonly frameListeners = new Set<(tick: FrameTick) => void>();
@@ -123,6 +134,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     this.detachListeners = null;
     this.video = video;
     this.lastTickTime = video?.currentTime ?? 0;
+    this.timelineStart = 0;
 
     if (!video) {
       this.setState(INITIAL_STATE);
@@ -130,6 +142,8 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     }
 
     this.detachListeners = this.listen(video);
+    // Ha az első kép már betöltődött (késői csatolás), a loadeddata már elmúlt: most olvassuk ki.
+    this.captureTimelineStart(video);
     this.syncFromVideo(video);
   }
 
@@ -180,8 +194,11 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
 
     // Szünetelő seek vagy első kép után a képkocka-visszahívás nem feltétlenül fut, ezért ezek
     // az események is tick-et adnak.
-    on('seeked', () => this.emitFrame(video.currentTime));
-    on('loadeddata', () => this.emitFrame(video.currentTime));
+    on('seeked', () => this.emitFrame(video.currentTime, 'position'));
+    on('loadeddata', () => {
+      this.captureTimelineStart(video);
+      this.emitFrame(video.currentTime, 'position');
+    });
 
     const hasFrameCallback = typeof video.requestVideoFrameCallback === 'function';
     let lastFrameCallbackAt = -Infinity;
@@ -193,7 +210,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         handle = video.requestVideoFrameCallback!((_now, metadata) => {
           if (!active) return;
           lastFrameCallbackAt = this.scheduler.now();
-          this.emitFrame(metadata.mediaTime);
+          this.emitFrame(metadata.mediaTime, 'frame');
           request();
         });
       };
@@ -215,7 +232,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         if (video.paused) return;
         const silenceMs = FRAME_CALLBACK_SILENCE_MS / Math.max(video.playbackRate, 0.1);
         const silent = !hasFrameCallback || scheduler.now() - lastFrameCallbackAt > silenceMs;
-        if (silent && video.currentTime !== this.lastTickTime) this.emitFrame(video.currentTime);
+        if (silent && video.currentTime !== this.lastTickTime) this.emitFrame(video.currentTime, 'position');
         frameHandle = requestFrame(fallbackFrame);
       };
       const start = () => {
@@ -229,7 +246,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         frameHandle = null;
       });
     } else if (!hasFrameCallback) {
-      on('timeupdate', () => this.emitFrame(video.currentTime));
+      on('timeupdate', () => this.emitFrame(video.currentTime, 'position'));
     }
 
     return () => cleanups.forEach((cleanup) => cleanup());
@@ -264,9 +281,20 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     for (const listener of [...this.stateListeners]) listener();
   }
 
-  private emitFrame(mediaTime: number): void {
+  // Az idővonal kezdete az első képkocka ideje a lejátszó idővonalán. Ha az adatfolyamban hang is van, ez nem 0: a mérés
+  // szerint hanggal 0,0213 s (1024/48000 s, egy AAC-keret), hang nélkül 0, és a
+  // tracking-adat 0. képkockája ennél az időnél jelenik meg. Az első képkocka betöltésekor (loadeddata) olvassuk ki, a
+  // lejátszás elején állva (currentTime = 0); máshol, például egy elmentett pozícióról indulva, az első pufferelt tartomány
+  // kezdete nem az adatfolyam kezdete, ezért ott a korábbi érték marad.
+  private captureTimelineStart(video: VideoLike): void {
+    if (video.currentTime === 0 && video.buffered.length > 0) {
+      this.timelineStart = video.buffered.start(0);
+    }
+  }
+
+  private emitFrame(mediaTime: number, source: TickSource): void {
     this.lastTickTime = mediaTime;
-    const tick: FrameTick = { mediaTime };
+    const tick: FrameTick = { mediaTime, source, timelineStart: this.timelineStart };
     for (const listener of [...this.frameListeners]) listener(tick);
   }
 }

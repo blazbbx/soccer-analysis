@@ -3,9 +3,22 @@ import type { VideoLike } from '../playbackStore';
 export class FakeVideo extends EventTarget implements VideoLike {
   duration = 100;
   paused = true;
+  // Az első pufferelt tartomány kezdete: az idővonal kezdete (hanggal 1024/48000 s, hang nélkül 0).
+  bufferedStart = 0;
+  // Van-e már pufferelt adat: a loadeddata eseménnyel válik igazzá (a böngészőben is akkor van első kép).
+  loaded = false;
   private time = 0;
   private rate = 1;
   private vol = 1;
+
+  get buffered(): { readonly length: number; start(index: number): number } {
+    return { length: this.loaded ? 1 : 0, start: () => this.bufferedStart };
+  }
+
+  override dispatchEvent(event: Event): boolean {
+    if (event.type === 'loadeddata') this.loaded = true;
+    return super.dispatchEvent(event);
+  }
 
   get currentTime(): number {
     return this.time;

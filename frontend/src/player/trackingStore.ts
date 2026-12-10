@@ -1,16 +1,30 @@
 import type { BallEntry, TrackingDataResponse, TrackingEntry } from '../types/trackingData';
+import type { TickSource } from './playbackStore';
 import { DEFAULT_SMOOTHING, smoothPlayerPositions, type SmoothingOptions } from './smoothing';
 
-// A backend 0-alapú képkocka-indexet ad (video_processor.py: frame_idx). Az esetleges eltolást egyetlen
-// helyen kalibráljuk; a mérés még hátravan.
+// A tracking-adat és a lejátszó képkocka-számozásának maradék eltolása, az idővonal kezdetének (timelineStart) levonása
+// UTÁN. A backend 0-alapú képkocka-indexet ad (video_processor.py: frame_idx), és a lejátszó idővonalán a 0. képkocka
+// a timelineStart időnél jelenik meg; ezt a kettőt a mérés szerint a timelineStart levonása pontosan egymáshoz igazítja,
+// így a maradék eltolás 0. Ha egy másik forrásnál mérés mást mutatna, itt javítható, egyetlen helyen.
 export const FRAME_OFFSET = 0;
 
 // Ha egy képkockán nincs detekció, az utolsó ismert játékos-állapotot tartjuk meg ennyi képkockáig.
 export const PLAYER_HOLD_FRAMES = 5;
 
-export function timeToFrame(mediaTime: number, fps: number): number {
+// A folytonos pozíciót (source = 'position') a böngésző mikroszekundumra kerekítve adja (például 5/30 s helyett
+// 0,166666), ezért a floor előtt a hányadoshoz ennyi képkockányi tűrést adunk, hogy a kocka pontos elejét ne a
+// megelőző képkockához rendeljük.
+const POSITION_TOLERANCE_FRAMES = 1e-3;
+
+// A tick idejéből a tracking-adat képkocka-indexe: (idő - az idővonal kezdete) * fps, majd
+//   'frame':    a legközelebbi egész (a megjelenített képkocka pontos idejénél a kerekítés a helyes),
+//   'position': az alsó egész rész (a pozíciónál a kép a nem későbbi legutóbbi képkocka; a kerekítés a kocka második
+//               felében a következő képkockára mutatna, és a kép egy képkockával a tracking előtt járna).
+export function timeToFrame(time: number, fps: number, timelineStart = 0, source: TickSource = 'frame'): number {
   if (!(fps > 0)) return 0;
-  return Math.max(0, Math.round(mediaTime * fps) + FRAME_OFFSET);
+  const frames = (time - timelineStart) * fps;
+  const index = source === 'frame' ? Math.round(frames) : Math.floor(frames + POSITION_TOLERANCE_FRAMES);
+  return Math.max(0, index + FRAME_OFFSET);
 }
 
 export interface PlayerLookup {

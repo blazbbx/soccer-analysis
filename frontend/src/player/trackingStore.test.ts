@@ -36,6 +36,38 @@ describe('timeToFrame', () => {
   });
 });
 
+// A számok egy mérésből valók: hanggal az idővonal 1024/48000 s-nál kezdődik, és a
+// megjelenített kép a pozíciónál nem későbbi legutóbbi képkocka.
+describe('timeToFrame az idővonal kezdetével', () => {
+  const START = 1024 / 48000;
+
+  it('megjelenített képkockánál a kezdetet levonja, és a legközelebbi képkockát adja', () => {
+    expect(timeToFrame(5 / 30 + START, 30, START, 'frame')).toBe(5 + FRAME_OFFSET);
+    // kezdet nélkül ugyanez a tick egy képkockával későbbire mutatna (a mérés: 30 fps, hanggal, -1 eltérés)
+    expect(timeToFrame(5 / 30 + START, 30)).toBe(6 + FRAME_OFFSET);
+    expect(timeToFrame(5 / 50 + START, 50, START, 'frame')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('pozíciónál az alsó egész részt adja, nem kerekít a következő képkockára', () => {
+    expect(timeToFrame((5 + 0.75) / 30 + START, 30, START, 'position')).toBe(5 + FRAME_OFFSET);
+    expect(timeToFrame((5 + 0.75) / 30, 30, 0, 'position')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('hanggal a kocka pontos elejét még az előző képkocka mutatja (az idővonal kezdete miatt)', () => {
+    expect(timeToFrame(5 / 30, 30, START, 'position')).toBe(4 + FRAME_OFFSET);
+    expect(timeToFrame(5 / 50, 50, START, 'position')).toBe(3 + FRAME_OFFSET);
+  });
+
+  it('a böngésző mikroszekundumra kerekített idejénél (0,166666) nem esik vissza az előző képkockára', () => {
+    expect(timeToFrame(0.166666, 30, 0, 'position')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('az idővonal kezdete előtti időnél 0-t ad', () => {
+    expect(timeToFrame(0, 30, START, 'position')).toBe(0);
+    expect(timeToFrame(0, 30, START, 'frame')).toBe(0);
+  });
+});
+
 describe('createTrackingStore', () => {
   const store = createTrackingStore({
     videoFps: 50,
