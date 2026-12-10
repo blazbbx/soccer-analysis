@@ -40,7 +40,9 @@
     "remove": "Eltávolítás",
     "confirm": "Megerősítés",
     "loading": "Betöltés...",
-    "vs": "vs"
+    "vs": "vs",
+    "back": "Vissza",
+    "close": "Bezárás"
   },
   "teams": {
     "players": "játékos",

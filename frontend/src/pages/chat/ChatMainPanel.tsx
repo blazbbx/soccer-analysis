@@ -229,6 +229,7 @@ export const ChatMainPanel = ({ teamId, messages, currentUserId, teamName, teamC
         <IconButton
           onClick={handleSend}
           disabled={!input.trim() || sending}
+          aria-label={t('chat.send')}
           sx={{
             bgcolor: '#14b8a6',
             color: '#fff',

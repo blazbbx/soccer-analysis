@@ -43,6 +43,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
         {/* Bal oldal: Vissza gomb és Mérkőzés infók */}
         <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
           <IconButton
+            aria-label={t("common.back")}
             onClick={() => navigate(backPath)}
             sx={{
               color: theme.palette.text.secondary,

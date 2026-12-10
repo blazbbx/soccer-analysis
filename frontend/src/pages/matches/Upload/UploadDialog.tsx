@@ -394,7 +394,7 @@ export const UploadDialog = ({
         }}
       >
         {titleKey}
-        <IconButton onClick={handleClose} size="small" disabled={isBusy}>
+        <IconButton onClick={handleClose} size="small" disabled={isBusy} aria-label={t("common.close")}>
           <CloseIcon />
         </IconButton>
       </DialogTitle>
