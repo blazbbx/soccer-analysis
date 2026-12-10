@@ -3,11 +3,11 @@ import {
   Box,
   Container,
   Typography,
-  CircularProgress,
   Stack,
   Chip,
   Alert,
 } from "@mui/material";
+import { LoadingState } from "../../components/ui/LoadingState";
 import AddIcon from "@mui/icons-material/Add";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,7 +22,7 @@ import { TeamAutocomplete } from "../../components/TeamAutocomplete";
 import { useView } from "../../context/ViewContext";
 import { useChildScope } from "../../hooks/useChildScope";
 import { ROLES } from "../../types/roles";
-import { FilledActionButton } from "../../components/ui/FilledActionButton";
+import { FilledActionButton } from "../../components/ui/Button";
 import { CupCard } from "./CupCard";
 import { CreateCupDialog } from "./dialogs/CreateCupDialog";
 
@@ -130,9 +130,7 @@ export const Cups = () => {
 
       {/* Cup list */}
       {isLoadingCups || childLoading || teamsLoading ? (
-        <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "40vh" }}>
-          <CircularProgress sx={{ color: "#10b981" }} />
-        </Box>
+        <LoadingState />
       ) : (
         <Stack spacing={4}>
           {isCupsError ? (

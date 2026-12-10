@@ -1,13 +1,22 @@
 package com.example.footballanalysis.service;
 
+import com.example.footballanalysis.model.JerseyColors;
 import com.example.footballanalysis.model.db.user.User;
 
 import com.example.footballanalysis.config.RabbitMQConfig;
 import com.example.footballanalysis.dto.FieldDetectedMessage;
 import com.example.footballanalysis.dto.FieldDetectionStartMessage;
+import com.example.footballanalysis.dto.GoalDetectionStartMessage;
+import com.example.footballanalysis.dto.LensCorrectionPayload;
+import com.example.footballanalysis.dto.PitchPayload;
 import com.example.footballanalysis.dto.VideoProcessingCompletedMessage;
 import com.example.footballanalysis.dto.VideoProcessingStartMessage;
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.Goal;
+import com.example.footballanalysis.model.GoalCorner;
+import com.example.footballanalysis.model.db.PitchType;
+import com.example.footballanalysis.model.db.VenueType;
+import com.example.footballanalysis.model.db.LensCorrectionSettings;
 import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.repository.MatchRepository;
@@ -17,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.amqp.core.Message;
@@ -33,6 +43,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -86,6 +97,9 @@ class MatchPipelineFlowTest {
         match.setSavedMinioFileName("game.mp4");
         match.setMlStatus("PENDING");
         match.setEncodingStatus("PENDING");
+        match.setPitchType(PitchType.FUTSAL);
+        match.setVenueType(VenueType.INDOOR);
+        match.setLensCorrection(LensCorrectionSettings.none());
 
         User actor = TestHats.user(UserRole.COACH);
         actor.setId(UUID.randomUUID());
@@ -114,35 +128,52 @@ class MatchPipelineFlowTest {
         verify(rabbitTemplate).convertAndSend(
                 RabbitMQConfig.EXCHANGE_NAME,
                 RabbitMQConfig.FIELD_DETECTION_ROUTING_KEY,
-                new FieldDetectionStartMessage(matchId.toString(), "http://minio:9000/raw-videos/game.mp4"));
+                new FieldDetectionStartMessage(matchId.toString(), "http://minio:9000/raw-videos/game.mp4",
+                        LensCorrectionPayload.from(match.effectiveLensCorrection())));
+        verify(rabbitTemplate).convertAndSend(
+                RabbitMQConfig.EXCHANGE_NAME,
+                RabbitMQConfig.GOAL_DETECTION_ROUTING_KEY,
+                new GoalDetectionStartMessage(matchId.toString(), "http://minio:9000/raw-videos/game.mp4",
+                        LensCorrectionPayload.from(match.effectiveLensCorrection())));
 
         String detectedJson = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
                 matchId.toString(),
                 "COMPLETED",
                 "http://minio:9000/field-detection/frame.png",
-                corners,
+                corners, null,
                 null));
-        when(matchService.applyFieldDetectionResult(any(), any(), any())).thenReturn(true);
+        when(matchService.applyFieldDetectionResult(any(), any(), any(), any())).thenReturn(Optional.of(match));
         fieldListener.handleFieldDetected(amqp(detectedJson));
 
         verify(matchService).applyFieldDetectionResult(
                 eq(matchId),
                 eq("http://localhost:9000/field-detection/frame.png"),
-                eq(OBJECT_MAPPER.writeValueAsString(corners)));
+                eq(OBJECT_MAPPER.writeValueAsString(corners)),
+                isNull());
         verify(sseService).sendEvent(eq(matchId.toString()), eq("FIELD_DETECTED"), any());
 
-        when(matchService.confirmCornersAndStartProcessing(matchId, corners, actor))
+        JerseyColors colors = new JerseyColors("#aa0000", "#0000aa", "#111111");
+        List<Goal> goals = List.of(new Goal(List.of(
+                new GoalCorner(1, 1, "confirmed"), new GoalCorner(5, 1, "confirmed"),
+                new GoalCorner(1, 4, "confirmed"), new GoalCorner(5, 4, "confirmed"))));
+        when(matchService.confirmCornersAndStartProcessing(matchId, corners, colors, goals, actor))
                 .thenReturn(new MatchService.CornerConfirmResult(match, true));
-        orchestrator.confirmCornersAndDispatch(matchId, corners, actor);
+        orchestrator.confirmCornersAndDispatch(matchId, corners, colors, goals, actor);
 
         verify(rabbitTemplate).convertAndSend(
                 eq(RabbitMQConfig.EXCHANGE_NAME),
                 eq(RabbitMQConfig.ENCODER_ROUTING_KEY),
                 any(VideoProcessingStartMessage.class));
+        ArgumentCaptor<VideoProcessingStartMessage> mlMessage = ArgumentCaptor.forClass(VideoProcessingStartMessage.class);
         verify(rabbitTemplate).convertAndSend(
                 eq(RabbitMQConfig.EXCHANGE_NAME),
                 eq(RabbitMQConfig.ML_ROUTING_KEY),
-                any(VideoProcessingStartMessage.class));
+                mlMessage.capture());
+        // Pitch, venue, lens and goals all travel to the worker.
+        assertThat(mlMessage.getValue().pitch()).isEqualTo(PitchPayload.from(PitchType.FUTSAL));
+        assertThat(mlMessage.getValue().venue()).isEqualTo("INDOOR");
+        assertThat(mlMessage.getValue().lens().model()).isEqualTo("NONE");
+        assertThat(mlMessage.getValue().goals()).isEqualTo(goals);
 
         when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
         when(matchRepository.save(match)).thenReturn(match);

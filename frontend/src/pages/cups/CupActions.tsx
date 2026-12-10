@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useAddTeamToCup } from "../../api/generated/cups/cups";
 import { invalidateCups, useDeleteCup, useRenameCup } from "../../api/cups";
 import { type TeamResponse } from "../../api/generated/model";
-import { SecondaryButton } from "../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../components/ui/Button";
 import { AddTeamDialog } from "./dialogs/AddTeamDialog";
 import { CreateCupDialog } from "./dialogs/CreateCupDialog";
 import { CupConfirmDialog } from "./dialogs/CupConfirmDialog";

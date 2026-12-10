@@ -145,20 +145,21 @@ class MatchControllerAclWebMvcTest {
         given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
         given(matchService.getMatchDetails(eq(matchId), eq(coach))).willReturn(
                 new MatchResponse(matchId, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, "PROCESSING", null, null, null));
+                        null, null, null, null, null, null, null, null, "PROCESSING", null, null, null,
+                        null, null, 0, 0, null, false));
 
         mockMvc.perform(post("/api/matches/{id}/confirm-corners", matchId)
                         .contentType(APPLICATION_JSON)
                         .content("""
                                 {"corners":[
                                   {"x":0,"y":0},{"x":1,"y":0},{"x":1,"y":1},{"x":0,"y":1}
-                                ]}
+                                ],"homeTeamColor":"#aa0000","awayTeamColor":"#0000aa","refereeColor":"#111111"}
                                 """)
                         .with(coachJwt()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("PROCESSING"));
 
-        verify(matchIngestionOrchestrator).confirmCornersAndDispatch(eq(matchId), any(), eq(coach));
+        verify(matchIngestionOrchestrator).confirmCornersAndDispatch(eq(matchId), any(), any(), any(), eq(coach));
         verify(matchService).getMatchDetails(matchId, coach);
     }
 
@@ -171,7 +172,8 @@ class MatchControllerAclWebMvcTest {
         given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
         given(matchService.getMatchDetails(eq(matchId), any())).willReturn(
                 new MatchResponse(matchId, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null, "COMPLETED", null, null, null));
+                        null, null, null, null, null, null, null, null, "COMPLETED", null, null, null,
+                        null, null, 0, 0, null, false));
 
         mockMvc.perform(get("/api/matches/{id}", matchId)
                         .with(coachJwt()))

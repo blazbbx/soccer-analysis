@@ -616,7 +616,9 @@ class GlobalExceptionHandlerWebMvcTest {
                       "homeTeamColor": "Premier",
                       "awayTeamColor": "Premier",
                       "refereeColor": "Elite",
-                      "fileSize": 1000000
+                      "fileSize": 1000000,
+                      "pitchType": "FOOTBALL",
+                      "venueType": "OUTDOOR"
                     }
                     """;
             given(matchService.initiateMatchUpload(any(UploadMatchRequest.class), nullable(User.class)))
@@ -641,7 +643,9 @@ class GlobalExceptionHandlerWebMvcTest {
                       "homeTeamColor": "Premier",
                       "awayTeamColor": "Premier",
                       "refereeColor": "Elite",
-                      "fileSize": 1000000
+                      "fileSize": 1000000,
+                      "pitchType": "FOOTBALL",
+                      "venueType": "OUTDOOR"
                     }
                     """;
             given(matchService.initiateMatchUpload(any(UploadMatchRequest.class), nullable(User.class)))

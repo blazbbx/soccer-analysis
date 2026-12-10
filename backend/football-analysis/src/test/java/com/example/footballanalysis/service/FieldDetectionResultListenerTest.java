@@ -2,6 +2,7 @@ package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.dto.FieldDetectedMessage;
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.db.Match;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -62,28 +65,28 @@ class FieldDetectionResultListenerTest {
         assertThatThrownBy(() -> listener.handleFieldDetected(amqp("{not-json")))
                 .isInstanceOf(AmqpRejectAndDontRequeueException.class);
 
-        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any());
+        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any(), any());
     }
 
     @Test
     void invalidMatchId_isPoisonAndNotRequeued() throws Exception {
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                "not-a-uuid", "COMPLETED", "http://minio:9000/field-detection/a.png", List.of(), null));
+                "not-a-uuid", "COMPLETED", "http://minio:9000/field-detection/a.png", List.of(), null, null));
 
         assertThatThrownBy(() -> listener.handleFieldDetected(amqp(json)))
                 .isInstanceOf(AmqpRejectAndDontRequeueException.class);
 
-        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any());
+        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any(), any());
     }
 
     @Test
     void missingMatchId_isIgnored() throws Exception {
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                "  ", "COMPLETED", "http://minio:9000/field-detection/a.png", List.of(), null));
+                "  ", "COMPLETED", "http://minio:9000/field-detection/a.png", List.of(), null, null));
 
         listener.handleFieldDetected(amqp(json));
 
-        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any());
+        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any(), any());
         verify(sseService, never()).sendEvent(anyString(), anyString(), any());
     }
 
@@ -91,7 +94,7 @@ class FieldDetectionResultListenerTest {
     void errorStatus_marksMatchFailedAndNotifies() throws Exception {
         UUID matchId = UUID.randomUUID();
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                matchId.toString(), "ERROR", null, null, "model crashed"));
+                matchId.toString(), "ERROR", null, null, null, "model crashed"));
 
         when(matchService.markFieldDetectionFailed(matchId, "model crashed")).thenReturn(true);
 
@@ -99,7 +102,7 @@ class FieldDetectionResultListenerTest {
 
         verify(matchService).markFieldDetectionFailed(matchId, "model crashed");
         verify(sseService).notifyClient(matchId.toString(), "ERROR");
-        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any());
+        verify(matchService, never()).applyFieldDetectionResult(any(), any(), any(), any());
     }
 
     @Test
@@ -110,9 +113,9 @@ class FieldDetectionResultListenerTest {
                 matchId.toString(),
                 "COMPLETED",
                 "http://minio:9000/field-detection/frame.png",
-                corners,
+                corners, null,
                 null));
-        when(matchService.applyFieldDetectionResult(any(), any(), any())).thenReturn(true);
+        when(matchService.applyFieldDetectionResult(any(), any(), any(), any())).thenReturn(Optional.of(new Match()));
         when(matchMediaUrls.fieldImageUrl("http://localhost:9000/field-detection/frame.png"))
                 .thenReturn("http://localhost:9000/field-detection/frame.png?X-Amz-Signature=abc");
 
@@ -121,7 +124,8 @@ class FieldDetectionResultListenerTest {
         verify(matchService).applyFieldDetectionResult(
                 eq(matchId),
                 eq("http://localhost:9000/field-detection/frame.png"),
-                eq(OBJECT_MAPPER.writeValueAsString(corners)));
+                eq(OBJECT_MAPPER.writeValueAsString(corners)),
+                isNull());
 
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
         verify(sseService).sendEvent(eq(matchId.toString()), eq("FIELD_DETECTED"), payloadCaptor.capture());
@@ -138,9 +142,9 @@ class FieldDetectionResultListenerTest {
     void transientMatchServiceFailure_isRequeued() throws Exception {
         UUID matchId = UUID.randomUUID();
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null));
+                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null, null));
         doThrow(new RuntimeException("db down")).when(matchService)
-                .applyFieldDetectionResult(any(), any(), any());
+                .applyFieldDetectionResult(any(), any(), any(), any());
 
         assertThatThrownBy(() -> listener.handleFieldDetected(amqp(json)))
                 .isInstanceOf(RuntimeException.class)
@@ -152,8 +156,8 @@ class FieldDetectionResultListenerTest {
     void unknownMatch_isPoisonAndNotRequeued() throws Exception {
         UUID matchId = UUID.randomUUID();
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null));
-        when(matchService.applyFieldDetectionResult(any(), any(), any()))
+                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null, null));
+        when(matchService.applyFieldDetectionResult(any(), any(), any(), any()))
                 .thenThrow(new NotFoundException("error.match.not_found", new Object[]{matchId}, "missing"));
 
         assertThatThrownBy(() -> listener.handleFieldDetected(amqp(json)))
@@ -166,8 +170,8 @@ class FieldDetectionResultListenerTest {
     void lateResult_doesNotNotifyWhenMatchAlreadyMovedOn() throws Exception {
         UUID matchId = UUID.randomUUID();
         String json = OBJECT_MAPPER.writeValueAsString(new FieldDetectedMessage(
-                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null));
-        when(matchService.applyFieldDetectionResult(any(), any(), any())).thenReturn(false);
+                matchId.toString(), "COMPLETED", "http://minio:9000/a.png", List.of(), null, null));
+        when(matchService.applyFieldDetectionResult(any(), any(), any(), any())).thenReturn(Optional.empty());
 
         listener.handleFieldDetected(amqp(json));
 

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosError } from "axios";
 import { useTranslation } from "react-i18next";
 import { listParentInvites, revokeParentInvite, type ParentInviteSummary } from "../../api/children";
-import { SecondaryButton } from "../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../components/ui/Button";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { HoldToDeleteDialog } from "../clubs/dialogs/HoldToDeleteDialog";
 

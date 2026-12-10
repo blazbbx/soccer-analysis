@@ -10,8 +10,7 @@ import {
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useDialogSubmit } from "../../cups/dialogs/useDialogSubmit";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { type CupTeamResponse, type TeamResponse } from "../../../api/generated/model";
 import { TeamAutocomplete } from "../../../components/TeamAutocomplete";
 

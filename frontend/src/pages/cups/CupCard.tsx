@@ -16,6 +16,7 @@ import { type CupListItem } from "../../api/paging";
 import { type TeamResponse } from "../../api/generated/model";
 import { CupDetails } from "./CupDetails";
 import { CupActions } from "./CupActions";
+import { Card } from "../../components/ui/Card";
 
 interface CupCardProps {
   cup: CupListItem;
@@ -29,15 +30,7 @@ export const CupCard = ({ cup, myTeams }: CupCardProps) => {
   const cupId = cup.id ?? "";
 
   return (
-    <Box
-      sx={{
-        backgroundColor: "background.paper",
-        borderRadius: 3,
-        p: 3,
-        border: "1px solid",
-        borderColor: "divider",
-      }}
-    >
+    <Card sx={{ p: 3 }}>
       <Stack
         direction="row"
         justifyContent="space-between"
@@ -84,6 +77,6 @@ export const CupCard = ({ cup, myTeams }: CupCardProps) => {
           <CupDetails cupId={cupId} canManage={cup.canManage} enabled={isExpanded} />
         </Box>
       </Collapse>
-    </Box>
+    </Card>
   );
 };

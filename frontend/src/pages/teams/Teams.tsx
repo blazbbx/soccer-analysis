@@ -27,7 +27,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 
 import { TeamCard } from "./TeamCard";
-import { FilledActionButton } from "../../components/ui/FilledActionButton";
+import { FilledActionButton } from "../../components/ui/Button";
 import AddIcon from "@mui/icons-material/Add";
 import { useView } from "../../context/ViewContext";
 import { useChildScope } from "../../hooks/useChildScope";

@@ -3,7 +3,7 @@ import { Box, Chip, Container, Stack, Tab, Tabs, Typography } from "@mui/materia
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { useTranslation } from "react-i18next";
 import { type ClubResponse } from "../../api/generated/model";
-import { SecondaryButton } from "../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../components/ui/Button";
 import { OverviewTab } from "./tabs/OverviewTab";
 import { ClubUsersTab } from "./tabs/ClubUsersTab";
 import { ClubTeamsTab } from "./tabs/ClubTeamsTab";

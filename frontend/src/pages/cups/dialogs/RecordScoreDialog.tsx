@@ -12,8 +12,7 @@ import {
   Button,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { type CupMatchResponse, type MatchResponse } from "../../../api/generated/model";
 import { useGetMatch } from "../../../api/generated/match-controller/match-controller";
 import { scoreFromAnalysedMatch } from "../../../utils/cupScore";

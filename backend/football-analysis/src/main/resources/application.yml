@@ -481,6 +481,25 @@ idp:
       method: DELETE
       roles: [admin, club_admin]
 
+    # Lens catalog - Read operations
+    - path: /api/lens-catalog
+      method: GET
+      roles: [admin, coach, player, fan]
+
+    # Cameras (user-owned)
+    - path: /api/cameras
+      method: GET
+      roles: [admin, coach]
+    - path: /api/cameras/
+      method: GET
+      roles: [admin, coach]
+    - path: /api/cameras
+      method: POST
+      roles: [admin, coach]
+    - path: /api/cameras/*
+      method: DELETE
+      roles: [admin, coach]
+
     # Matches Endpoint - Read operations
     - path: /api/matches
       method: GET
@@ -652,6 +671,10 @@ idp:
       roles: [admin, club_admin, coach, player, parent, fan]
     - path: /api/webhooks/minio
       roles: []
+
+# Weekly check for a newer lensfun release (Monday 04:00)
+lens-catalog:
+  update-check-cron: "0 0 4 * * MON"
 
 react-app:
   cors:

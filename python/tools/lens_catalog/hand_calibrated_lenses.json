@@ -1,0 +1,26 @@
+{
+  "entries": [
+    {
+      "id": "dji-osmo-action-4",
+      "maker": "DJI",
+      "model": "Osmo Action 4",
+      "cameraNames": ["DJI Osmo Action 4"],
+      "lensModel": "FISHEYE",
+      "coefficients": [0.12, -0.04, 0.08, -0.10],
+      "zoom": 0.75,
+      "source": "hand-calibrated",
+      "calibrationNotes": "Calibrated by hand on 4K 16:9 footage in one fixed field-of-view mode; the values production used before lens correction became configurable per match."
+    },
+    {
+      "id": "hikvision-ds-2de2a404iw-de3-w",
+      "maker": "Hikvision",
+      "model": "DS-2DE2A404IW-DE3/W",
+      "cameraNames": ["Hikvision DS-2DE2A404IW-DE3/W"],
+      "lensModel": "RADIAL",
+      "coefficients": [-0.098, 0.0, 0.0, 0.0, 0.0],
+      "zoom": 0.8,
+      "source": "hand-calibrated",
+      "calibrationNotes": "Plumb-line calibration on 2560x1440 16:9 outdoor footage: five painted pitch lines traced on a 45-frame median image, k1 fitted so they are straight after correction (bootstrap 90% interval -0.102 to -0.093; k2 left at 0, fitting it was unstable). This is a PTZ camera with 4x optical zoom: the values hold only for the optical zoom position of that footage. Zoom 0.8 keeps the whole raw frame (black corners)."
+    }
+  ]
+}

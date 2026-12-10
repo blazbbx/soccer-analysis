@@ -4,8 +4,16 @@ import ch.qos.logback.classic.Level;
 import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.Goal;
+import com.example.footballanalysis.model.GoalCorner;
+import com.example.footballanalysis.model.JerseyColors;
 import com.example.footballanalysis.model.db.Clip;
+import com.example.footballanalysis.model.db.Camera;
+import com.example.footballanalysis.model.db.LensCorrectionSettings;
+import com.example.footballanalysis.model.db.LensModelType;
 import com.example.footballanalysis.model.db.Match;
+import com.example.footballanalysis.model.db.PitchType;
+import com.example.footballanalysis.model.db.VenueType;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.requests.UpdateMatchRequest;
 import com.example.footballanalysis.model.requests.UploadMatchRequest;
@@ -76,6 +84,9 @@ class MatchServiceTest {
     private AuditEventService auditEventService;
 
     @Mock
+    private CameraService cameraService;
+
+    @Mock
     private UserAccessService userAccessService;
 
     @Mock
@@ -91,6 +102,7 @@ class MatchServiceTest {
                 minioObjectCleanupService,
                 auditEventService,
                 userAccessService,
+                cameraService,
                 new ObjectMapper(),
                 s3Client,
                 matchMediaUrls);
@@ -341,6 +353,304 @@ class MatchServiceTest {
     }
 
     @Test
+    void initiateMatchUpload_allowsMissingColors_becauseTheyAreSuggestedLater() {
+        UploadMatchRequest request = new UploadMatchRequest(
+                "match.mp4", null, null, null, LocalDateTime.of(2026, 3, 23, 12, 0), null, "  ", null, VIDEO_SIZE,
+                PitchType.FOOTBALL, VenueType.OUTDOOR, false, null);
+
+        when(matchRepository.save(any(Match.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(videoStorageService.generateRawVideoUploadUrl(any(), anyLong())).thenReturn("http://localhost:9000/raw-videos/upload-url");
+
+        createService().initiateMatchUpload(request, null);
+
+        ArgumentCaptor<Match> matchCaptor = ArgumentCaptor.forClass(Match.class);
+        verify(matchRepository).save(matchCaptor.capture());
+        assertThat(matchCaptor.getValue().getHomeTeamColor()).isNull();
+        assertThat(matchCaptor.getValue().getAwayTeamColor()).isNull();
+        assertThat(matchCaptor.getValue().getRefereeColor()).isNull();
+    }
+
+    @Test
+    void initiateMatchUpload_storesPitchVenueAndCameraLensSnapshot() {
+        User actor = new User();
+        actor.setId(UUID.randomUUID());
+        Camera camera = new Camera();
+        camera.setId(UUID.randomUUID());
+        camera.setOwner(actor);
+        camera.setDisplayName("GoPro Hero 11");
+        camera.setLensModel(LensModelType.RADIAL);
+        camera.setLensCoefficientsJson("[0.1, -0.02]");
+        camera.setZoom(0.9);
+        UploadMatchRequest request = new UploadMatchRequest(
+                "match.mp4", null, null, null, null, null, null, null, VIDEO_SIZE,
+                PitchType.FUTSAL, VenueType.INDOOR, true, camera.getId());
+
+        when(cameraService.requireOwnedCamera(camera.getId(), actor)).thenReturn(camera);
+        when(matchRepository.save(any(Match.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(videoStorageService.generateRawVideoUploadUrl(any(), anyLong())).thenReturn("http://localhost:9000/raw-videos/upload-url");
+
+        createService().initiateMatchUpload(request, actor);
+
+        ArgumentCaptor<Match> matchCaptor = ArgumentCaptor.forClass(Match.class);
+        verify(matchRepository).save(matchCaptor.capture());
+        Match saved = matchCaptor.getValue();
+        assertThat(saved.getPitchType()).isEqualTo(PitchType.FUTSAL);
+        assertThat(saved.getVenueType()).isEqualTo(VenueType.INDOOR);
+        assertThat(saved.getCamera()).isSameAs(camera);
+        assertThat(saved.getLensCorrection().getLensModel()).isEqualTo(LensModelType.RADIAL);
+        assertThat(saved.getLensCorrection().getLensCoefficients()).isEqualTo("[0.1, -0.02]");
+        assertThat(saved.getLensCorrection().getLensCameraName()).isEqualTo("GoPro Hero 11");
+    }
+
+    @Test
+    void initiateMatchUpload_withoutFisheyeLens_storesNoCorrection() {
+        when(matchRepository.save(any(Match.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(videoStorageService.generateRawVideoUploadUrl(any(), anyLong())).thenReturn("http://localhost:9000/raw-videos/upload-url");
+
+        createService().initiateMatchUpload(uploadRequest("match.mp4", null, null, null), null);
+
+        ArgumentCaptor<Match> matchCaptor = ArgumentCaptor.forClass(Match.class);
+        verify(matchRepository).save(matchCaptor.capture());
+        assertThat(matchCaptor.getValue().getLensCorrection().getLensModel()).isEqualTo(LensModelType.NONE);
+        assertThat(matchCaptor.getValue().getCamera()).isNull();
+        verify(cameraService, never()).requireOwnedCamera(any(), any());
+    }
+
+    @Test
+    void initiateMatchUpload_fisheyeLensWithoutCamera_isRejectedBeforeSaving() {
+        UploadMatchRequest request = new UploadMatchRequest(
+                "match.mp4", null, null, null, null, null, null, null, VIDEO_SIZE,
+                PitchType.FOOTBALL, VenueType.OUTDOOR, true, null);
+
+        assertThatThrownBy(() -> createService().initiateMatchUpload(request, null))
+                .isInstanceOf(BadRequestException.class);
+
+        verify(matchRepository, never()).save(any());
+    }
+
+    @Test
+    void getMatchDetails_returnsPitchVenueLensAndGoals() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setPitchType(PitchType.SMALL_SIDED);
+        match.setVenueType(VenueType.OUTDOOR);
+        match.setLensCorrection(new LensCorrectionSettings(LensModelType.FISHEYE, "[0.1]", 0.8, "Veo"));
+        match.setGoalDetectionStatus("CONFIRMED");
+        match.setGoalsJson("[{\"corners\":[{\"x\":1,\"y\":2,\"source\":\"confirmed\"}]}]");
+        when(matchRepository.findById(matchId)).thenReturn(Optional.of(match));
+
+        MatchResponse response = createService().getMatchDetails(matchId, null);
+
+        assertThat(response.pitchType()).isEqualTo(PitchType.SMALL_SIDED);
+        assertThat(response.pitchLengthInMeters()).isEqualTo(60);
+        assertThat(response.pitchWidthInMeters()).isEqualTo(40);
+        assertThat(response.venueType()).isEqualTo(VenueType.OUTDOOR);
+        assertThat(response.lensCameraName()).isEqualTo("Veo");
+        assertThat(response.lensCorrected()).isTrue();
+        assertThat(response.goalDetectionStatus()).isEqualTo("CONFIRMED");
+        assertThat(response.goals()).hasSize(1);
+    }
+
+    @Test
+    void applyFieldDetectionResult_storesSuggestedColorsInBlankColors() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("PREPROCESSING");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().applyFieldDetectionResult(
+                matchId, "http://img", "[]", new JerseyColors("#D13331", "#103ECD", "#080d0b")).orElseThrow();
+
+        assertThat(result.getHomeTeamColor()).isEqualTo("#d13331");
+        assertThat(result.getAwayTeamColor()).isEqualTo("#103ecd");
+        assertThat(result.getRefereeColor()).isEqualTo("#080d0b");
+        assertThat(result.getOverallStatus()).isEqualTo("AWAITING_CORNERS");
+    }
+
+    @Test
+    void applyFieldDetectionResult_neverOverwritesExistingOrAcceptsMalformedSuggestions() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("PREPROCESSING");
+        match.setHomeTeamColor("#112233");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().applyFieldDetectionResult(
+                matchId, "http://img", "[]", new JerseyColors("#d13331", "red", null)).orElseThrow();
+
+        assertThat(result.getHomeTeamColor()).isEqualTo("#112233");
+        assertThat(result.getAwayTeamColor()).isNull();
+        assertThat(result.getRefereeColor()).isNull();
+    }
+
+    @Test
+    void applyFieldDetectionResult_withoutSuggestion_leavesColorsUntouchedAndStillAwaitsCorners() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("PREPROCESSING");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().applyFieldDetectionResult(matchId, "http://img", "[]", null).orElseThrow();
+
+        assertThat(result.getHomeTeamColor()).isNull();
+        assertThat(result.getOverallStatus()).isEqualTo("AWAITING_CORNERS");
+    }
+
+    @Test
+    void confirmCornersAndStartProcessing_storesConfirmedColors() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("AWAITING_CORNERS");
+        match.setHomeTeamColor("#d13331"); // the suggestion; the confirmation must replace it
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().confirmCornersAndStartProcessing(
+                matchId,
+                List.of(new Corner(0, 0), new Corner(10, 0), new Corner(10, 10), new Corner(0, 10)),
+                new JerseyColors("#aa0000", "#0000aa", "#111111"),
+                List.of(),
+                null).match();
+
+        assertThat(result.getHomeTeamColor()).isEqualTo("#aa0000");
+        assertThat(result.getAwayTeamColor()).isEqualTo("#0000aa");
+        assertThat(result.getRefereeColor()).isEqualTo("#111111");
+        assertThat(result.getOverallStatus()).isEqualTo("PROCESSING");
+    }
+
+    @Test
+    void confirmCornersAndStartProcessing_rejectsBlankColor() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("AWAITING_CORNERS");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        assertThatThrownBy(() -> createService().confirmCornersAndStartProcessing(
+                matchId,
+                List.of(new Corner(0, 0), new Corner(10, 0), new Corner(10, 10), new Corner(0, 10)),
+                new JerseyColors("#aa0000", " ", "#111111"),
+                List.of(),
+                null))
+                .isInstanceOf(BadRequestException.class);
+
+        assertThat(match.getOverallStatus()).isEqualTo("AWAITING_CORNERS");
+    }
+
+    // ---------- goal detection ----------
+
+    private static final List<Corner> FIELD_CORNERS =
+            List.of(new Corner(0, 0), new Corner(10, 0), new Corner(10, 10), new Corner(0, 10));
+    private static final JerseyColors COLORS = new JerseyColors("#aa0000", "#0000aa", "#111111");
+
+    private static Goal completeGoal() {
+        return new Goal(List.of(
+                GoalCorner.confirmed(100, 50), GoalCorner.confirmed(200, 50),
+                GoalCorner.confirmed(100, 150), GoalCorner.confirmed(200, 150)));
+    }
+
+    @Test
+    void markMatchAsPreprocessing_asksForGoalDetectionAndClearsOldGoals() {
+        Match match = match(UUID.randomUUID());
+        match.setSavedMinioFileName("v.mp4");
+        match.setGoalsJson("[]"); // left over from an earlier attempt
+        when(matchRepository.findBySavedMinioFileNameForUpdate("v.mp4")).thenReturn(Optional.of(match));
+
+        Match result = createService().markMatchAsPreprocessing("v.mp4").match();
+
+        assertThat(result.getGoalDetectionStatus()).isEqualTo("PENDING");
+        assertThat(result.getGoalsJson()).isNull();
+    }
+
+    @Test
+    void applyGoalDetectionResult_storesTheGoalsBeforeConfirmation() throws Exception {
+        UUID matchId = UUID.randomUUID();
+        when(matchRepository.updateGoalDetectionBeforeConfirmation(eq(matchId), eq("COMPLETED"), any()))
+                .thenReturn(1);
+        // A corner the model was unsure about keeps its null position and its flag.
+        Goal partial = new Goal(List.of(
+                new GoalCorner(100, 50, "detected"), new GoalCorner(200, 50, "detected"),
+                new GoalCorner(100, 150, "clamped"), new GoalCorner(null, null, "needs_manual_review")));
+
+        boolean stored = createService().applyGoalDetectionResult(matchId, List.of(partial));
+
+        assertThat(stored).isTrue();
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(matchRepository).updateGoalDetectionBeforeConfirmation(eq(matchId), eq("COMPLETED"), json.capture());
+        Goal roundTrip = new ObjectMapper().readValue(json.getValue(), Goal[].class)[0];
+        assertThat(roundTrip.corners().get(3).x()).isNull();
+        assertThat(roundTrip.corners().get(3).source()).isEqualTo("needs_manual_review");
+        assertThat(roundTrip.corners().get(2).source()).isEqualTo("clamped");
+    }
+
+    @Test
+    void applyGoalDetectionResult_isDroppedAfterConfirmation() {
+        UUID matchId = UUID.randomUUID();
+        when(matchRepository.updateGoalDetectionBeforeConfirmation(eq(matchId), any(), any())).thenReturn(0);
+
+        assertThat(createService().applyGoalDetectionResult(matchId, List.of(completeGoal()))).isFalse();
+    }
+
+    @Test
+    void markGoalDetectionFailed_storesFailedWithoutGoals() {
+        UUID matchId = UUID.randomUUID();
+        when(matchRepository.updateGoalDetectionBeforeConfirmation(matchId, "FAILED", null)).thenReturn(1);
+
+        assertThat(createService().markGoalDetectionFailed(matchId, "boom")).isTrue();
+    }
+
+    @Test
+    void confirmCorners_storesTheUsersGoalsAsConfirmed() throws Exception {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("AWAITING_CORNERS");
+        match.setGoalDetectionStatus("COMPLETED");
+        match.setGoalsJson("[{\"detected\":\"by the worker\"}]");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().confirmCornersAndStartProcessing(
+                matchId, FIELD_CORNERS, COLORS, List.of(completeGoal()), null).match();
+
+        assertThat(result.getGoalDetectionStatus()).isEqualTo("CONFIRMED");
+        Goal[] stored = new ObjectMapper().readValue(result.getGoalsJson(), Goal[].class);
+        assertThat(stored).hasSize(1);
+        assertThat(stored[0].corners()).extracting(GoalCorner::source).containsOnly("confirmed");
+        assertThat(stored[0].corners().get(0).x()).isEqualTo(100);
+    }
+
+    @Test
+    void confirmCorners_withoutGoals_storesAnEmptyConfirmedList() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("AWAITING_CORNERS");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+
+        Match result = createService().confirmCornersAndStartProcessing(matchId, FIELD_CORNERS, COLORS, null, null).match();
+
+        assertThat(result.getGoalsJson()).isEqualTo("[]");
+        assertThat(result.getGoalDetectionStatus()).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void confirmCorners_rejectsMoreThanTwoGoalsAndIncompleteGoalsWithoutChangingTheMatch() {
+        UUID matchId = UUID.randomUUID();
+        Match match = match(matchId);
+        match.setOverallStatus("AWAITING_CORNERS");
+        when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
+        Goal missingCorner = new Goal(List.of(
+                GoalCorner.confirmed(1, 1), GoalCorner.confirmed(2, 1), GoalCorner.confirmed(1, 2),
+                new GoalCorner(null, null, "needs_manual_review")));
+
+        assertThatThrownBy(() -> createService().confirmCornersAndStartProcessing(
+                matchId, FIELD_CORNERS, COLORS, List.of(completeGoal(), completeGoal(), completeGoal()), null))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> createService().confirmCornersAndStartProcessing(
+                matchId, FIELD_CORNERS, COLORS, List.of(missingCorner), null))
+                .isInstanceOf(BadRequestException.class);
+
+        assertThat(match.getOverallStatus()).isEqualTo("AWAITING_CORNERS");
+        assertThat(match.getGoalsJson()).isNull();
+    }
+
+    @Test
     void initiateMatchUpload_usesProvidedTeamsWhenPresent() {
         UUID matchId = UUID.randomUUID();
         UUID homeTeamId = UUID.randomUUID();
@@ -587,7 +897,7 @@ class MatchServiceTest {
         match.setOverallStatus("AWAITING_CORNERS");
         when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
 
-        boolean applied = createService().applyFieldDetectionResult(matchId, "http://img", "[]");
+        boolean applied = createService().applyFieldDetectionResult(matchId, "http://img", "[]", null).isPresent();
 
         assertThat(applied).isFalse();
         assertThat(match.getOverallStatus()).isEqualTo("AWAITING_CORNERS");
@@ -633,7 +943,7 @@ class MatchServiceTest {
         when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
 
         MatchService.CornerConfirmResult result = createService()
-                .confirmCornersAndStartProcessing(matchId, corners, actor);
+                .confirmCornersAndStartProcessing(matchId, corners, COLORS, null, actor);
 
         assertThat(result.dispatchWorkers()).isTrue();
         assertThat(result.match().getOverallStatus()).isEqualTo("PROCESSING");
@@ -651,7 +961,7 @@ class MatchServiceTest {
         when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
 
         MatchService.CornerConfirmResult result = createService()
-                .confirmCornersAndStartProcessing(matchId, fourCorners(), actor);
+                .confirmCornersAndStartProcessing(matchId, fourCorners(), COLORS, null, actor);
 
         assertThat(result.dispatchWorkers()).isFalse();
         assertThat(result.match().getOverallStatus()).isEqualTo("PROCESSING");
@@ -669,7 +979,7 @@ class MatchServiceTest {
         when(matchRepository.findByIdForUpdate(matchId)).thenReturn(Optional.of(match));
 
         assertThatThrownBy(() -> createService()
-                .confirmCornersAndStartProcessing(matchId, fourCorners(), actor))
+                .confirmCornersAndStartProcessing(matchId, fourCorners(), COLORS, null, actor))
                 .isInstanceOf(BadRequestException.class);
 
         verify(matchRepository, never()).save(any());
@@ -717,7 +1027,11 @@ class MatchServiceTest {
                 "Premier",
                 "Premier",
                 "Elite",
-                VIDEO_SIZE
+                VIDEO_SIZE,
+                PitchType.FOOTBALL,
+                VenueType.OUTDOOR,
+                false,
+                null
         );
     }
 
@@ -727,7 +1041,8 @@ class MatchServiceTest {
     void initiateMatchUpload_refusesAVideoOverTheLimitBeforeCreatingTheMatch() {
         UploadMatchRequest base = uploadRequest("match.mp4", null, null, null);
         UploadMatchRequest tooLarge = new UploadMatchRequest(base.originalFilename(), null, null, null, null,
-                base.homeTeamColor(), base.awayTeamColor(), base.refereeColor(), 16L * 1024 * 1024 * 1024);
+                base.homeTeamColor(), base.awayTeamColor(), base.refereeColor(), 16L * 1024 * 1024 * 1024,
+                base.pitchType(), base.venueType(), false, null);
 
         assertThatThrownBy(() -> createService().initiateMatchUpload(tooLarge, null))
                 .isInstanceOf(BadRequestException.class);

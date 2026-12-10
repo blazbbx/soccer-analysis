@@ -43,8 +43,7 @@ import {
 } from "../../api/medical";
 import { MY_CHILDREN_QUERY_KEY } from "../../context/ChildrenContext";
 import { useSnackbar } from "../../context/SnackbarContext";
-import { PrimaryButton } from "../ui/PrimaryButton";
-import { SecondaryButton } from "../ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import { HoldToDeleteDialog } from "../../pages/clubs/dialogs/HoldToDeleteDialog";
 import { deletionCounts, formatInstant, problemDetail } from "./medicalFormat";
 import { ClubMedicalAgreementSection } from "./MedicalAgreement";

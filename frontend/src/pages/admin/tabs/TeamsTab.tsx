@@ -24,7 +24,7 @@ import { TEAM_CATALOG_KEY, useTeamCatalog, type TeamCatalogItem } from '../../..
 import { useListPage, useRetreatEmptyPage } from '../../../api/pagedLists';
 import { LIST_PAGE_SIZE } from '../../../api/paging';
 import type { CreateInviteView, CreateTeamRequest, UpdateTeamRequest } from '../../../api/generated/model';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
+import { PrimaryButton } from '../../../components/ui/Button';
 import { LoadingPage } from '../../../components/LoadingPage';
 import { ListPager } from '../../../components/ListPager';
 import { CreateTeamDialog } from '../../teams/DialogComps/CreateTeamDialog';

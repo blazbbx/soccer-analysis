@@ -27,8 +27,7 @@ import {
   type CreateChildLoginRequest,
   type ProfileParent,
 } from "../../../api/children";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { formatPersonName } from "../../../utils/stringUtils";
 import { CreateChildLoginDialog } from "../../children/CreateChildLoginDialog";
 import { ParentInviteList, parentInvitesQueryKey } from "../../children/ParentInviteList";

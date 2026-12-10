@@ -24,10 +24,11 @@ import {
 } from "../../api/generated/match-controller/match-controller";
 import { useRoleTeams } from "../../api/roleTeams";
 import { type MatchResponse } from "../../api/generated/model/matchResponse";
-import { FilledActionButton } from "../../components/ui/FilledActionButton";
+import { FilledActionButton } from "../../components/ui/Button";
 import { ListPager } from "../../components/ListPager";
 import { LoadingPage } from "../../components/LoadingPage";
-import { useMatchUploadFlow, type Corner } from "./hooks/useMatchUploadFlow";
+import { useMatchUploadFlow, type Corner, type JerseyColors } from "./hooks/useMatchUploadFlow";
+import type { ConfirmedGatePayload } from "./Upload/gateDraft";
 import { useQueryClient } from "@tanstack/react-query";
 import { LIST_PAGE_SIZE } from "../../api/paging";
 import { useListPage, usePagedMatches, useRetreatEmptyPage } from "../../api/pagedLists";
@@ -46,6 +47,7 @@ export const Matches = () => {
     uploadProgress,
     uploadPhase,
     fieldDetection,
+    goalDetection,
     error,
     startUpload,
     confirmCorners,
@@ -99,7 +101,8 @@ export const Matches = () => {
 
   // Errors are re-thrown so UploadDialog can keep itself open on failure; the hook
   // already logs the error and surfaces it via `error` state.
-  const handleConfirmCorners = (corners: Corner[]) => confirmCorners(corners);
+  const handleConfirmCorners = (corners: Corner[], colors: JerseyColors, gates: ConfirmedGatePayload[]) =>
+    confirmCorners(corners, colors, gates);
 
   const handleDialogClose = () => {
     setIsUploadOpen(false);
@@ -115,6 +118,11 @@ export const Matches = () => {
       id: match.id,
       defishedImageUrl: match.defishedImageUrl,
       fieldCorners: match.fieldCorners as Corner[] | null | undefined,
+      goalDetectionStatus: match.goalDetectionStatus,
+      goals: match.goals,
+      homeTeamColor: match.homeTeamColor,
+      awayTeamColor: match.awayTeamColor,
+      refereeColor: match.refereeColor,
     });
     setIsUploadOpen(true);
   };
@@ -196,6 +204,7 @@ export const Matches = () => {
         uploadPhase={uploadPhase}
         uploadProgress={uploadProgress}
         fieldDetection={fieldDetection}
+        goalDetection={goalDetection}
         onConfirmCorners={handleConfirmCorners}
         error={error}
         teams={teams}

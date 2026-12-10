@@ -9,8 +9,7 @@ import {
   Stack,
 } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { type CreateClubRequest } from "../../../api/generated/model";
 
 export const CreateClubDialog = ({

@@ -11,6 +11,22 @@ dependencies = [
     "numpy>=2.4.5",
     "pathlib>=1.0.1",
     "pika>=1.4.0",
-    "supervision>=0.28.0",
+    "scikit-learn>=1.6,<1.9",
+    "soccer-shared",
+    "supervision>=0.28.0,<0.30",
     "ultralytics>=8.4.51",
 ]
+
+[tool.uv.sources]
+soccer-shared = { path = "../shared", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+markers = ["slow: loads the real model weights"]
+addopts = ["-m", "not slow"]

@@ -476,6 +476,31 @@
     "home-jersey": "Home Team Jersey",
     "away-jersey": "Away Team Jersey",
     "referee-jersey": "Referee Jersey",
+    "pitch-type": {
+      "label": "Pitch size",
+      "futsal": "Futsal (3 m goals)",
+      "small-sided": "Small-sided (5 m goals)",
+      "football": "Football (7.32 m goals)"
+    },
+    "venue-type": {
+      "label": "Venue",
+      "indoor": "Indoor",
+      "outdoor": "Outdoor"
+    },
+    "fisheye": "Was it recorded with a fisheye or strong wide-angle lens?",
+    "fisheye-yes": "Yes",
+    "fisheye-no": "No",
+    "camera": {
+      "label": "Camera",
+      "add-option": "Add a camera…",
+      "add-title": "Add a camera",
+      "add-hint": "Search the lens catalog for your camera or action cam model.",
+      "search-label": "Camera model",
+      "searching": "Searching…",
+      "no-results": "No matching cameras",
+      "add": "Add",
+      "add-error": "Could not add the camera. Please try again."
+    },
     "color": "Color",
     "selected-video": "Selected video:",
     "uploading": "Uploading...",
@@ -492,8 +517,11 @@
     "preprocessing": "Preprocessing...",
     "preprocessingHint": "Detecting field corners. This may take up to a minute.",
     "fieldDetected": {
-      "title": "Confirm field corners",
+      "title": "Confirm field corners and jersey colors",
       "description": "Drag the markers so they sit on the four corners of the pitch.",
+      "colorsSuggested": "These colors were suggested from the video. Adjust any that look wrong, and swap home and away if they are the wrong way round. Players are assigned to a team by how close they are to these colors.",
+      "colorsManual": "No colors could be suggested from the video. Pick the home, away and referee jersey colors.",
+      "swapColors": "Swap home and away colors",
       "send": "Send"
     },
     "fieldSelection": {
@@ -505,10 +533,31 @@
       "bottomLeft": "Bottom left",
       "bottomRight": "Bottom right"
     },
+    "goals": {
+      "title": "Goals",
+      "description": "The goals the system found are orange on the image. Drag the corners into place, delete a false goal, add one that was missed.",
+      "searching": "Looking for goals...",
+      "skipWaiting": "Continue without waiting",
+      "noneFound": "The system found no goal. If a goal is visible in the image, add it by hand.",
+      "failed": "Goal detection failed. If a goal is visible in the image, add it by hand.",
+      "gate": "Goal {{n}}",
+      "cornersPlaced": "{{placed}}/{{total}} corners",
+      "missing": "{{count}} missing",
+      "estimated": "{{count}} estimated",
+      "estimatedCorner": "estimated",
+      "place": "Place",
+      "placeHint": "Click on the image: {{corner}}",
+      "cancelPlace": "Cancel",
+      "delete": "Delete goal",
+      "add": "Add goal",
+      "estimatedWarning": "Corners with a dashed outline are estimated positions. Check them and drag them into place before sending.",
+      "incomplete": "Every corner of every goal must be placed (or the goal deleted) before you can send."
+    },
     "zoom": {
       "in": "Zoom in",
       "out": "Zoom out",
-      "reset": "Reset zoom"
+      "reset": "Reset zoom",
+      "hint": "Ctrl + wheel: zoom · drag: move the view (while placing a corner: Space + drag or the middle button)"
     },
     "error": {
       "fieldDetectionFailed": "Field detection failed. Please try uploading again.",

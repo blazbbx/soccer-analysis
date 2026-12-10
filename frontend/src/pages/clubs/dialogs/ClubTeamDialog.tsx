@@ -34,8 +34,7 @@ import { type CreateInviteView, type MemberInfo, type TeamResponse, type UpdateT
 import { createInvite } from "../../../api/generated/team-invitations/team-invitations";
 import { useDeleteTeam, useRemoveCoach, useRemovePlayer, useUpdateTeam } from "../../../api/generated/teams/teams";
 import { createOpenParentInvite } from "../../../api/children";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { formatPersonName } from "../../../utils/stringUtils";
 import { useAuth } from "../../../context/AuthContext";
 import { useView } from "../../../context/ViewContext";

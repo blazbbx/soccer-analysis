@@ -26,8 +26,7 @@ import {
   type ClubMedicalAgreement,
 } from "../../api/medical";
 import { useSnackbar } from "../../context/SnackbarContext";
-import { PrimaryButton } from "../ui/PrimaryButton";
-import { SecondaryButton } from "../ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import { formatInstant, problemDetail } from "./medicalFormat";
 
 const REASON_MIN = 10;

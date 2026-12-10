@@ -9,7 +9,7 @@
 #
 # See python/encoder/Dockerfile.deploy for notes on changing CUDA version.
 
-FROM jrottenberg/ffmpeg:6.0-nvidia-ubuntu2204
+FROM jrottenberg/ffmpeg:6.0-nvidia2204
 
 ENTRYPOINT []
 

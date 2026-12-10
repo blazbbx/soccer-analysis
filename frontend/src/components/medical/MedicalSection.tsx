@@ -50,8 +50,7 @@ import { useSnackbar } from "../../context/SnackbarContext";
 import { useView } from "../../context/ViewContext";
 import { ROLES } from "../../types/roles";
 import { formatPersonName } from "../../utils/stringUtils";
-import { PrimaryButton } from "../ui/PrimaryButton";
-import { SecondaryButton } from "../ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import { HoldToDeleteDialog } from "../../pages/clubs/dialogs/HoldToDeleteDialog";
 import {
   beforeSuffix,

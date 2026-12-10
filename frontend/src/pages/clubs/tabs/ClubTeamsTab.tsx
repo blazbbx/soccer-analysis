@@ -5,7 +5,7 @@ import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import { useTranslation } from "react-i18next";
 import { useListClubTeams } from "../../../api/generated/clubs/clubs";
 import { type TeamResponse } from "../../../api/generated/model";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
+import { PrimaryButton } from "../../../components/ui/Button";
 import { STAT_COLORS } from "../../../constants/colors";
 import { matchesQuery, monogram, pageOf } from "../paging";
 import { ClubTeamDialog } from "../dialogs/ClubTeamDialog";

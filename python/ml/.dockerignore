@@ -16,6 +16,8 @@ __pycache__/
 *.pyo
 *.pyd
 .venv/
+# The GPU training environment (3.4 GB) is only for local training; without this line it was sent as build context and copied into every worker image.
+.venv-gpu/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
@@ -28,3 +30,10 @@ __pycache__/
 # OS
 .DS_Store
 Thumbs.db
+
+# Model weights are downloaded and verified at image build time (see Dockerfile).
+ml_models/soccana.pt
+ml_models/ball11n.pt
+ml_models/yolo11m.pt
+# The old player model, no longer used.
+ml_models/best.pt

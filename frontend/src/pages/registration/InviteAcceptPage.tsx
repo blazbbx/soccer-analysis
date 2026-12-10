@@ -19,7 +19,7 @@ import { useTranslation } from "react-i18next";
 import { acceptInviteWithDetails, childClubAndTeamLabel, getInviteDetails, listMyChildren } from "../../api/children";
 import { acceptInviteOnce } from "../../api/inviteAcceptOnce";
 import { getGetMyTeamsQueryKey } from "../../api/generated/teams/teams";
-import { PrimaryButton } from "../../components/ui/PrimaryButton";
+import { PrimaryButton } from "../../components/ui/Button";
 import { useAuth as useKeycloakAuth } from "react-oidc-context";
 import { useAuth } from "../../context/AuthContext";
 import { MY_CHILDREN_QUERY_KEY } from "../../context/ChildrenContext";

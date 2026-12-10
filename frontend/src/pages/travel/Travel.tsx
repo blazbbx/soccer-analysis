@@ -33,7 +33,7 @@ import {
   type UpsertRideBody,
   type UpsertTeamEventBody,
 } from "../../api/travel";
-import { FilledActionButton } from "../../components/ui/FilledActionButton";
+import { FilledActionButton } from "../../components/ui/Button";
 import type { TeamPick } from "../../components/TeamAutocomplete";
 import { useAuth } from "../../context/AuthContext";
 import { useChildren } from "../../context/ChildrenContext";

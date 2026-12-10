@@ -24,6 +24,11 @@ public interface MatchRepository extends JpaRepository<Match, UUID> {
     @EntityGraph(attributePaths = {"homeTeam", "awayTeam", "uploadedBy"})
     Optional<Match> findById(UUID id);
 
+    // Detaches matches from a camera that is being deleted; their lens snapshot stays untouched.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update Match m set m.camera = null where m.camera.id = :cameraId")
+    int clearCamera(@Param("cameraId") UUID cameraId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select m from Match m where m.id = :id")
     Optional<Match> findByIdForUpdate(@Param("id") UUID id);
@@ -49,6 +54,21 @@ public interface MatchRepository extends JpaRepository<Match, UUID> {
             order by match.createdAt desc, match.id desc
             """)
     Page<Match> findPage(Pageable pageable);
+
+    /**
+     * Stores the goal worker's result, but only while the user has not confirmed the corners yet.
+     * One conditional UPDATE, so a result that arrives at the same moment as the confirmation
+     * cannot overwrite the confirmed goals: the database serialises the two, and the later
+     * statement either sees the new status (no row matches) or is overwritten by the confirmation.
+     *
+     * @return the number of rows updated: 1 if stored, 0 if the match is gone or already confirmed
+     */
+    @Modifying
+    @Query("UPDATE Match m SET m.goalDetectionStatus = :status, m.goalsJson = :goalsJson "
+            + "WHERE m.id = :matchId AND m.overallStatus IN ('PREPROCESSING', 'AWAITING_CORNERS')")
+    int updateGoalDetectionBeforeConfirmation(@Param("matchId") UUID matchId,
+                                              @Param("status") String status,
+                                              @Param("goalsJson") String goalsJson);
 
     @EntityGraph(attributePaths = {"homeTeam", "awayTeam", "uploadedBy"})
     @Query("""

@@ -20,8 +20,7 @@ import { usePagedMatches } from "../../../api/pagedLists";
 import { PICKER_PAGE_SIZE } from "../../../api/paging";
 import { invalidateCups } from "../../../api/cups";
 import { useView } from "../../../context/ViewContext";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { useQueryClient } from "@tanstack/react-query";
 import { useDialogSubmit } from "./useDialogSubmit";
 

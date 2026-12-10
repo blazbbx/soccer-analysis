@@ -25,7 +25,7 @@ import { useListPage, usePagedClubs, useRetreatEmptyPage } from "../../../api/pa
 import { ListPager } from "../../../components/ListPager";
 import type { ClubResponse, CreateClubRequest, UpdateClubRequest } from "../../../api/generated/model";
 import type { ClubUpdateBody } from "../../clubs/dialogs/EditClubDialog";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
+import { PrimaryButton } from "../../../components/ui/Button";
 import { LoadingPage } from "../../../components/LoadingPage";
 import { CreateClubDialog } from "../../clubs/dialogs/CreateClubDialog";
 import { EditClubDialog } from "../../clubs/dialogs/EditClubDialog";

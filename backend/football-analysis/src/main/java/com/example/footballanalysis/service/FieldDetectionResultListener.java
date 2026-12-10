@@ -4,6 +4,8 @@ import com.example.footballanalysis.config.RabbitMQConfig;
 import com.example.footballanalysis.dto.FieldDetectedMessage;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.JerseyColors;
+import com.example.footballanalysis.model.db.Match;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -70,7 +72,9 @@ public class FieldDetectionResultListener {
             String publicImageUrl = artifactUrlValidator.requireAllowed(rewriteToPublicHost(message.defishedImageUrl()));
             String cornersJson = objectMapper.writeValueAsString(message.corners());
 
-            if (!matchService.applyFieldDetectionResult(matchId, publicImageUrl, cornersJson)) {
+            Match match = matchService.applyFieldDetectionResult(
+                    matchId, publicImageUrl, cornersJson, message.suggestedColors()).orElse(null);
+            if (match == null) {
                 return;
             }
 
@@ -80,6 +84,10 @@ public class FieldDetectionResultListener {
             // The field-detection bucket is private: the browser gets a presigned URL of the stored image.
             payload.put("defishedImageUrl", matchMediaUrls.fieldImageUrl(publicImageUrl));
             payload.put("corners", message.corners() == null ? List.<Corner>of() : message.corners());
+            // What is actually stored on the match (a suggestion only fills blank colors), so the
+            // live event and a later "resume" from the match record always agree.
+            payload.put("suggestedColors", new JerseyColors(
+                    match.getHomeTeamColor(), match.getAwayTeamColor(), match.getRefereeColor()));
             sseService.sendEvent(matchId.toString(), "FIELD_DETECTED", payload);
         } catch (JsonProcessingException | IllegalArgumentException | NotFoundException ex) {
             log.error("Poison field.detected message rejected", ex);

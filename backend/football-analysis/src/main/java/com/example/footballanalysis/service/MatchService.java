@@ -5,8 +5,13 @@ import com.example.footballanalysis.exception.ExternalServiceException;
 import com.example.footballanalysis.exception.NotFoundException;
 
 import com.example.footballanalysis.model.Corner;
+import com.example.footballanalysis.model.Goal;
+import com.example.footballanalysis.model.JerseyColors;
 import com.example.footballanalysis.model.requests.UpdateTrackingLabelDataRequest;
 import com.example.footballanalysis.model.db.Clip;
+import com.example.footballanalysis.model.db.Camera;
+import com.example.footballanalysis.model.db.LensCorrectionSettings;
+import com.example.footballanalysis.model.db.LensModelType;
 import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.requests.UpdateMatchRequest;
@@ -41,6 +46,7 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonToken;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -55,6 +61,7 @@ public class MatchService {
     private final MinioObjectCleanupService minioObjectCleanupService;
     private final AuditEventService auditEventService;
     private final UserAccessService userAccessService;
+    private final CameraService cameraService;
     private final ObjectMapper objectMapper;
     private final S3Client s3Client;
     private final MatchMediaUrls matchMediaUrls;
@@ -80,9 +87,11 @@ public class MatchService {
         long fileSize = UploadSizes.require(request.fileSize(), maxVideoBytes);
 
         String originalFilename = request.originalFilename().trim();
-        String homeTeamColor = normalizeRequiredColor(request.homeTeamColor());
-        String awayTeamColor = normalizeRequiredColor(request.awayTeamColor());
-        String refereeColor = normalizeRequiredColor(request.refereeColor());
+        // A színek ekkor még opcionálisak: a field detection javasolja, a felhasználó a sarkokkal
+        // együtt hagyja jóvá (confirmCornersAndStartProcessing).
+        String homeTeamColor = normalizeOptionalColor(request.homeTeamColor());
+        String awayTeamColor = normalizeOptionalColor(request.awayTeamColor());
+        String refereeColor = normalizeOptionalColor(request.refereeColor());
         String awayTeamName = normalizeOptionalTeamName(request.awayTeamName());
 
         // Ha van csapat ID, betöltjük – ha nincs (null), null marad
@@ -117,6 +126,20 @@ public class MatchService {
         match.setHomeTeamColor(homeTeamColor);
         match.setAwayTeamColor(awayTeamColor);
         match.setRefereeColor(refereeColor);
+
+        match.setPitchType(request.pitchType());
+        match.setVenueType(request.venueType());
+        if (request.hasFisheyeLens()) {
+            if (request.cameraId() == null) {
+                throw new BadRequestException("validation.match.camera.required", new Object[0],
+                        "Choose the camera that recorded this video.");
+            }
+            Camera camera = cameraService.requireOwnedCamera(request.cameraId(), actor);
+            match.setCamera(camera);
+            match.setLensCorrection(LensCorrectionSettings.fromCamera(camera));
+        } else {
+            match.setLensCorrection(LensCorrectionSettings.none());
+        }
 
 
         String extension = extractAllowedVideoExtension(originalFilename);
@@ -176,6 +199,9 @@ public class MatchService {
 
         match.setOverallStatus("PREPROCESSING");
         match.setFieldDetectionStatus("PENDING");
+        // The goal detection runs next to the field detection; the UI waits for it (or skips it).
+        match.setGoalDetectionStatus("PENDING");
+        match.setGoalsJson(null);
         matchRepository.save(match);
         log.info("Match {} status updated to PREPROCESSING (awaiting field detection)", match.getId());
         return new PreprocessResult(match, true);
@@ -191,28 +217,64 @@ public class MatchService {
     }
 
     /**
+     * Stores the goal worker's result for the confirmation screen. Dropped (returns false) when
+     * the match is gone or the user has already confirmed the corners: the confirmed goals must
+     * not be overwritten by a late detection.
+     */
+    @Transactional
+    public boolean applyGoalDetectionResult(UUID matchId, List<Goal> goals) {
+        String goalsJson;
+        try {
+            goalsJson = objectMapper.writeValueAsString(goals == null ? List.<Goal>of() : goals);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            log.warn("Goal detection result for match {} could not be serialized; marking it failed", matchId, ex);
+            return markGoalDetectionFailed(matchId, "Goals could not be serialized.");
+        }
+        return storeGoalDetection(matchId, "COMPLETED", goalsJson);
+    }
+
+    /** A failed goal detection never fails the match: the user can still place the goals by hand. */
+    @Transactional
+    public boolean markGoalDetectionFailed(UUID matchId, String errorMessage) {
+        log.warn("Match {} goal detection failed: {}", matchId, errorMessage);
+        return storeGoalDetection(matchId, "FAILED", null);
+    }
+
+    private boolean storeGoalDetection(UUID matchId, String status, String goalsJson) {
+        int updated = matchRepository.updateGoalDetectionBeforeConfirmation(matchId, status, goalsJson);
+        if (updated == 0) {
+            log.info("Goal detection result ({}) for match {} dropped: match missing or corners already confirmed",
+                    status, matchId);
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Applies a field-detection result only while the match is still PREPROCESSING.
      * A late or duplicate message must not rewind a match that already moved on.
      *
-     * @return true when this call changed the match
+     * @return the updated match, or empty when this call changed nothing
      */
     @Transactional
-    public boolean applyFieldDetectionResult(UUID matchId, String defishedImageUrl, String cornersJson) {
+    public Optional<Match> applyFieldDetectionResult(UUID matchId, String defishedImageUrl, String cornersJson,
+                                                     JerseyColors suggestedColors) {
         Match match = matchRepository.findByIdForUpdate(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
         if (!"PREPROCESSING".equals(match.getOverallStatus())) {
             log.info("Ignoring field detection result for match {} in status {}", matchId, match.getOverallStatus());
-            return false;
+            return Optional.empty();
         }
 
         match.setDefishedImageUrl(defishedImageUrl);
         match.setFieldCornersJson(cornersJson);
+        applySuggestedColors(match, suggestedColors);
         match.setFieldDetectionStatus("COMPLETED");
         match.setOverallStatus("AWAITING_CORNERS");
         matchRepository.save(match);
         log.info("Match {} field detection completed; awaiting user confirmation of corners", matchId);
-        return true;
+        return Optional.of(match);
     }
 
     /**
@@ -244,12 +306,16 @@ public class MatchService {
     public record CornerConfirmResult(Match match, boolean dispatchWorkers) {}
 
     /**
-     * Persists user-confirmed corners and transitions the match to PROCESSING.
-     * Repeating the call while the match is already PROCESSING/READY is a no-op so a
+     * Persists the user-confirmed corners and jersey colors and transitions the match to
+     * PROCESSING. The colors overwrite whatever the field-detection suggestion stored.
+     * {@code goals} is the list the user left on the preview (null or empty = no goals): it
+     * replaces the worker's detections, so what is stored from here on is always the confirmed
+     * state. Repeating the call while the match is already PROCESSING/READY is a no-op so a
      * retried HTTP request cannot 400 after a successful first confirmation.
      */
     @Transactional
-    public CornerConfirmResult confirmCornersAndStartProcessing(UUID matchId, List<Corner> corners, User actor) {
+    public CornerConfirmResult confirmCornersAndStartProcessing(UUID matchId, List<Corner> corners,
+                                                                JerseyColors colors, List<Goal> goals, User actor) {
         Match match = matchRepository.findByIdForUpdate(matchId)
             .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
@@ -280,11 +346,37 @@ public class MatchService {
                     "Corners could not be serialized.");
         }
 
+        List<Goal> confirmedGoals = goals == null ? List.of() : goals;
+        if (confirmedGoals.size() > MAX_GOALS || !confirmedGoals.stream().allMatch(g -> g != null && g.isComplete())) {
+            throw new BadRequestException("validation.match.goals.invalid", new Object[0],
+                    "At most two goals with four placed corners each are accepted.");
+        }
+        String goalsJson;
+        try {
+            goalsJson = objectMapper.writeValueAsString(confirmedGoals);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new BadRequestException("validation.match.goals.invalid", new Object[0],
+                    "Goals could not be serialized.");
+        }
+
+        if (colors == null) {
+            throw new BadRequestException("validation.match.color.required", new Object[0], "Match shirt color is required.");
+        }
+        // Validate all three before touching the entity, so a bad value changes nothing.
+        String homeColor = normalizeRequiredColor(colors.home());
+        String awayColor = normalizeRequiredColor(colors.away());
+        String refereeColor = normalizeRequiredColor(colors.referee());
+        match.setHomeTeamColor(homeColor);
+        match.setAwayTeamColor(awayColor);
+        match.setRefereeColor(refereeColor);
+
         match.setFieldCornersJson(cornersJson);
+        match.setGoalsJson(goalsJson);
+        match.setGoalDetectionStatus("CONFIRMED");
         match.setOverallStatus("PROCESSING");
         matchRepository.save(match);
-        log.info("Match {} corners confirmed by user {}; transitioning to PROCESSING", matchId,
-                actor != null ? actor.getId() : null);
+        log.info("Match {} corners and {} goal(s) confirmed by user {}; transitioning to PROCESSING", matchId,
+                confirmedGoals.size(), actor != null ? actor.getId() : null);
         return new CornerConfirmResult(match, true);
     }
 
@@ -647,10 +739,18 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
                 matchMediaUrls.fieldImageUrl(match.getDefishedImageUrl()),
                 fieldCorners,
                 match.getFieldDetectionStatus(),
+                match.getGoalDetectionStatus(),
+                parseGoals(match.getGoalsJson()),
                 match.getOverallStatus(),
                 match.getMlStatus(),
                 match.getEncodingStatus(),
-                match.getCreatedAt()
+                match.getCreatedAt(),
+                match.effectivePitchType(),
+                match.effectiveVenueType(),
+                match.effectivePitchType().lengthInMeters(),
+                match.effectivePitchType().widthInMeters(),
+                match.effectiveLensCorrection().getLensCameraName(),
+                match.effectiveLensCorrection().getLensModel() != LensModelType.NONE
         );
     }
 
@@ -663,6 +763,20 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
                     objectMapper.getTypeFactory().constructCollectionType(List.class, Corner.class));
         } catch (IOException ex) {
             log.warn("Failed to parse stored field corners JSON: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /** The stored goals, or null when none were ever stored (the response then omits the list). */
+    public List<Goal> parseGoals(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, Goal.class));
+        } catch (IOException ex) {
+            log.warn("Failed to parse stored goals JSON: {}", ex.getMessage());
             return null;
         }
     }
@@ -680,6 +794,47 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         }
 
         return normalized;
+    }
+
+    private String normalizeOptionalColor(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        String normalized = value.trim();
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private static final Pattern HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
+
+    /** A pitch has two goals; the goal worker is also asked for at most two. */
+    private static final int MAX_GOALS = 2;
+
+    /**
+     * Stores the worker's suggested colors, but only into colors that are still blank (an
+     * explicitly provided color is never overwritten by a suggestion) and only if the value is
+     * a well-formed #rrggbb. A malformed suggestion is ignored; the user then picks the color.
+     */
+    private void applySuggestedColors(Match match, JerseyColors suggested) {
+        if (suggested == null) {
+            return;
+        }
+        if (match.getHomeTeamColor() == null) {
+            match.setHomeTeamColor(validSuggestedColor(suggested.home()));
+        }
+        if (match.getAwayTeamColor() == null) {
+            match.setAwayTeamColor(validSuggestedColor(suggested.away()));
+        }
+        if (match.getRefereeColor() == null) {
+            match.setRefereeColor(validSuggestedColor(suggested.referee()));
+        }
+    }
+
+    private String validSuggestedColor(String value) {
+        if (value == null || !HEX_COLOR.matcher(value).matches()) {
+            return null;
+        }
+        return value.toLowerCase(Locale.ROOT);
     }
 
     private String normalizeOptionalTeamName(String value) {

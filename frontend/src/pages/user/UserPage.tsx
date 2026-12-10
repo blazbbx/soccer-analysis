@@ -26,7 +26,7 @@ import { getMyMedicalStatus, myMedicalQueryKey } from '../../api/medical';
 import { formatPersonName, getInitials } from '../../utils/stringUtils';
 import { ROLES } from '../../types/roles';
 import { MedicalSection } from '../../components/medical/MedicalSection';
-import { PrimaryButton } from '../../components/ui/PrimaryButton';
+import { PrimaryButton } from '../../components/ui/Button';
 import { eqCard, twoColumnGridSx, useEqualColumns } from '../../hooks/useEqualColumns';
 
 interface ProfileFormState {

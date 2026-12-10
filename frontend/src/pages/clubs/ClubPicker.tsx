@@ -2,7 +2,7 @@ import { Box, Container, Stack, TextField, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { useTranslation } from "react-i18next";
 import { type ClubResponse } from "../../api/generated/model";
-import { FilledActionButton } from "../../components/ui/FilledActionButton";
+import { FilledActionButton } from "../../components/ui/Button";
 import { ListPager } from "../../components/ListPager";
 import { matchesQuery } from "./paging";
 import { ClubCard } from "./ClubCard";

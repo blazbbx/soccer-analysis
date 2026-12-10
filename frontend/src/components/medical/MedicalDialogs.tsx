@@ -32,8 +32,7 @@ import {
 } from "../../api/medical";
 import { MY_CHILDREN_QUERY_KEY } from "../../context/ChildrenContext";
 import { useSnackbar } from "../../context/SnackbarContext";
-import { PrimaryButton } from "../ui/PrimaryButton";
-import { SecondaryButton } from "../ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import { beforeSuffix, dateLabelKey, formatLongDate, problemDetail } from "./medicalFormat";
 
 const dateFieldSx = {

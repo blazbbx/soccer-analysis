@@ -86,8 +86,11 @@ services:
   # MinIO (Object Storage)
   # ----------------------------------------
   minio:
-    image: minio/minio:latest
+    # MinIO no longer publishes free images; this is Chainguard's build of the same server.
+    image: cgr.dev/chainguard/minio:latest
     container_name: football-minio
+    # The image runs as a non-root user by default, which cannot write data created by the old image.
+    user: root
     restart: always
     command: server /data --console-address ":9001"
     environment:
@@ -111,7 +114,8 @@ services:
   # attaches the raw-videos upload webhook.
   # ----------------------------------------
   minio-setup:
-    image: minio/mc:latest
+    # The -dev variant has the shell minio-setup.sh needs.
+    image: cgr.dev/chainguard/minio-client:latest-dev
     container_name: football-minio-setup
     depends_on:
       - minio
@@ -143,6 +147,8 @@ services:
       - "15672:15672"  # Management UI
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
+      # Raises consumer_timeout so a match that takes hours is not redelivered (see the file).
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-consumer-timeout.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -177,6 +183,8 @@ services:
   encoder-worker:
     build:
       context: ./python/encoder
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-encoder-worker
     depends_on:
       rabbitmq:
@@ -231,6 +239,8 @@ services:
   field-detection-worker:
     build:
       context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-field-detection-worker
     command: uv run python field_detection/field_detection_pipeline.py
     depends_on:
@@ -254,6 +264,33 @@ services:
     restart: always
 
   # ----------------------------------------
+  # Real goal-detection worker. Streams only the
+  # first few minutes of the raw video directly
+  # from its MinIO URL (no full download), waits
+  # for the camera to settle after setup, builds a
+  # temporal-median background image, then locates
+  # each goal's 4 corners on that single clean
+  # frame. The method is described in the module
+  # docstrings of python/ml/goal_detection/.
+  # ----------------------------------------
+  goal-detection-worker:
+    build:
+      context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
+    container_name: football-goal-detection-worker
+    command: uv run python goal_detection/goal_detection_pipeline.py
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - MINIO_HOST=minio
+    restart: always
+
+  # ----------------------------------------
   # Real object-detection worker. Defisheys
   # the whole video, detects players + ball
   # via YOLO, projects positions to minimap
@@ -270,6 +307,8 @@ services:
   object-detection-worker:
     build:
       context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
     container_name: football-object-detection-worker
     command: uv run python object_detection/object_detection_pipeline.py
     depends_on:
@@ -301,7 +340,9 @@ services:
       dockerfile: Dockerfile
     container_name: football-analysis
     ports:
-      - "8080:8080"
+      # Host 8080 is often taken by other local software (e.g. backup agents) —
+      # mapped to 8081 on the host; the container still listens on 8080 internally.
+      - "8081:8080"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/football_db
       RABBITMQ_HOST: rabbitmq
@@ -351,6 +392,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        VITE_MODE: development
     container_name: football-frontend
     ports:
       - "5173:80"

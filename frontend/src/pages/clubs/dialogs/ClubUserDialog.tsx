@@ -35,8 +35,7 @@ import { deleteUser } from "../../../api/generated/user-controller/user-controll
 import { createParentInvite, listProfileParents, removeChildLogin, unlinkProfileParent, type ProfileParent } from "../../../api/children";
 import { MedicalSection } from "../../../components/medical/MedicalSection";
 import { removeParentFromTeam, updateClubUser, type TeamCandidate } from "../../../api/teamCandidates";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { formatPersonName } from "../../../utils/stringUtils";
 import { ParentInviteList, parentInvitesQueryKey } from "../../children/ParentInviteList";
 import { matchesQuery, monogram } from "../paging";

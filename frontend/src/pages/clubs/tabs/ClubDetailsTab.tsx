@@ -2,7 +2,7 @@ import { Box, Stack, Typography } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
 import { useTranslation } from "react-i18next";
 import { type ClubResponse } from "../../../api/generated/model";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../../components/ui/Button";
 import { STAT_COLORS } from "../../../constants/colors";
 import { monogram } from "../paging";
 

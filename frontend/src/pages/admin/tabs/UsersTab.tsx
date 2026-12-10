@@ -24,7 +24,7 @@ import { LIST_PAGE_SIZE } from '../../../api/paging';
 import { useListPage, usePagedUsers, useRetreatEmptyPage } from '../../../api/pagedLists';
 import { ListPager } from '../../../components/ListPager';
 import type { UserResponse, CreateUserRequest, UpdateUserRequest } from '../../../api/generated/model';
-import { PrimaryButton } from '../../../components/ui/PrimaryButton';
+import { PrimaryButton } from '../../../components/ui/Button';
 import { CreateUserDialog } from '../dialogs/CreateUserDialog';
 import { EditUserDialog } from '../dialogs/EditUserDialog';
 import { ConfirmDeleteDialog } from '../dialogs/ConfirmDeleteDialog';

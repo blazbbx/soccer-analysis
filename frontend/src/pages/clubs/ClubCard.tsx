@@ -1,7 +1,7 @@
 import { Box, Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { STAT_COLORS } from "../../constants/colors";
-import { PrimaryButton } from "../../components/ui/PrimaryButton";
+import { PrimaryButton } from "../../components/ui/Button";
 import { type ClubResponse } from "../../api/generated/model";
 import { monogram } from "./paging";
 

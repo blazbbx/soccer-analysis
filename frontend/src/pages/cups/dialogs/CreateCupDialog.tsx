@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
-import {
-  Alert,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
-  Stack,
-} from "@mui/material";
+import { Alert, TextField, Stack } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { PrimaryButton } from "../../../components/ui/PrimaryButton";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { FormDialog } from "../../../components/ui/FormDialog";
 import { useDialogSubmit } from "./useDialogSubmit";
 
 interface CreateCupDialogProps {
@@ -54,32 +45,30 @@ export const CreateCupDialog = ({ open, onClose, onCreate, initialName, title, s
   };
 
   return (
-    <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm">
-      <DialogTitle sx={{ fontWeight: "bold" }}>{title ?? t("cups.create-cup")}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={3} sx={{ mt: 1 }}>
-          {error && <Alert severity="error">{error}</Alert>}
-          <TextField
-            fullWidth
-            autoFocus
-            label={t("cups.cup-name")}
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setNameError(false);
-            }}
-            error={nameError}
-            helperText={nameError ? t("cups.name-error") : ""}
-            variant="outlined"
-          />
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ p: 2 }}>
-        <SecondaryButton onClick={handleClose} disabled={saving}>{t("common.cancel")}</SecondaryButton>
-        <PrimaryButton onClick={handleSubmit} variant="contained" loading={saving}>
-          {submitLabel ?? t("common.create")}
-        </PrimaryButton>
-      </DialogActions>
-    </Dialog>
+    <FormDialog
+      open={open}
+      title={title ?? t("cups.create-cup")}
+      onClose={handleClose}
+      onSubmit={handleSubmit}
+      submitLabel={submitLabel ?? t("common.create")}
+      saving={saving}
+    >
+      <Stack spacing={3} sx={{ mt: 1 }}>
+        {error && <Alert severity="error">{error}</Alert>}
+        <TextField
+          fullWidth
+          autoFocus
+          label={t("cups.cup-name")}
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setNameError(false);
+          }}
+          error={nameError}
+          helperText={nameError ? t("cups.name-error") : ""}
+          variant="outlined"
+        />
+      </Stack>
+    </FormDialog>
   );
 };

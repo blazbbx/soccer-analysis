@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Button, Dialog, DialogActions, DialogContent, LinearProgress, Typography } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { useTranslation } from "react-i18next";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../../components/ui/Button";
 
 const HOLD_MS = 5000;
 

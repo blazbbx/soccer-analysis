@@ -1,6 +1,6 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { SecondaryButton } from "../../../components/ui/SecondaryButton";
+import { SecondaryButton } from "../../../components/ui/Button";
 import { useDialogSubmit } from "./useDialogSubmit";
 
 interface CupConfirmDialogProps {

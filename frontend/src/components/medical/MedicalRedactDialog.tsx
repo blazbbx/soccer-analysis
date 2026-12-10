@@ -19,8 +19,7 @@ import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import CloseIcon from "@mui/icons-material/Close";
 import UndoIcon from "@mui/icons-material/Undo";
 import { useTranslation } from "react-i18next";
-import { PrimaryButton } from "../ui/PrimaryButton";
-import { SecondaryButton } from "../ui/SecondaryButton";
+import { PrimaryButton, SecondaryButton } from "../ui/Button";
 import { flattenRedaction, RedactionError, renderForRedaction, type RedactionRect } from "./medicalRedaction";
 
 /** A smaller drag is a slip of the hand, not a cover. */
