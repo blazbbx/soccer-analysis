@@ -211,6 +211,12 @@ class MedicalAccessServiceTest {
         assertThat(medicalAccess.isCoachWithFileAccess(readyCoach, profileId)).isTrue();
         assertThat(medicalAccess.actorClubsFor(readyAdmin, profileId)).containsExactly(ready.getId());
         assertThat(medicalAccess.actorClubsFor(readyCoach, profileId)).containsExactly(ready.getId());
+        assertThat(medicalAccess.acceptedActorClubsFor(readyAdmin, profileId)).containsExactly(ready.getId());
+        // Not accepted: the club does not count among those the caller verifies through.
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(notReady.getId()));
+        assertThat(medicalAccess.acceptedActorClubsFor(readyAdmin, profileId)).isEmpty();
+        assertThat(medicalAccess.acceptedActorClubsFor(readyCoach, profileId)).isEmpty();
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(ready.getId(), notReady.getId()));
 
         // The coach opens the file only where its club lets it.
         ready.setMedicalCoachFileAccess(false);

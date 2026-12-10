@@ -192,12 +192,15 @@ const ClubMedicalChildren = ({ clubId }: { clubId: string }) => {
                         {t("medical.verify.action")}
                       </Button>
                     )}
-                    {/* Once the paper reached the club the date is enough; the copy stays the lesser choice. */}
-                    <Button size="small" variant="outlined" color="inherit" startIcon={<EditNoteIcon />}
-                      onClick={() => setDialog({ kind: "in-person", item })} sx={{ ...actionSx, borderColor: "divider" }}>
-                      {t("medical.in-person.action")}
-                    </Button>
-                    {item.fileRequired && (
+                    {/* Once the paper reached the club the date is enough; the copy stays the lesser choice. Not offered
+                        where the server would refuse it: the family has not accepted the club and a certificate exists. */}
+                    {item.entryAllowed && (
+                      <Button size="small" variant="outlined" color="inherit" startIcon={<EditNoteIcon />}
+                        onClick={() => setDialog({ kind: "in-person", item })} sx={{ ...actionSx, borderColor: "divider" }}>
+                        {t("medical.in-person.action")}
+                      </Button>
+                    )}
+                    {item.entryAllowed && item.fileRequired && (
                       <Button size="small" color="inherit" startIcon={<FileUploadOutlinedIcon />}
                         onClick={() => setDialog({ kind: "upload", item })} sx={{ ...actionSx, color: "text.secondary" }}>
                         {t("medical.club.upload")}

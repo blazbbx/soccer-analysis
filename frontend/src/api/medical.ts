@@ -100,6 +100,11 @@ export interface MedicalStatus {
   clubsAwaitingAcceptance?: MedicalNoticeItem[];
   /** Only to a club admin or a coach: the family has not accepted its club yet, so it sees no certificate. */
   acceptancePending?: boolean;
+  /**
+   * Only to a club admin or a coach: its own entry goes through now. False while the family has not accepted its club
+   * and the child already has a certificate (the server would answer 409 club_not_accepted).
+   */
+  entryAllowed?: boolean;
   /** A new certificate can be submitted now: a requiring club is ready. */
   submissionOpen?: boolean;
   /** Only to a coach who sees an unverified certificate: how its verification goes (from the file only if there is one). */
@@ -195,6 +200,11 @@ export interface ClubMedicalStatusItem {
   certificateId?: string;
   hasFile?: boolean;
   fileRequired: boolean;
+  /**
+   * The club's own entry goes through now. False while the club cannot collect, or while the family has not accepted
+   * the club and the child already has a certificate (the server would answer 409 club_not_accepted).
+   */
+  entryAllowed: boolean;
 }
 
 export interface MedicalTeamRef {

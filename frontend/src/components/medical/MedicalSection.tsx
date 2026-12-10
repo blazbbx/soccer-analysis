@@ -414,7 +414,8 @@ export const MedicalSection = ({
   const isManager = !isPlayer;
   // A coach's response has no history: dates only, no file, and the form only in the upload dialog.
   const datesOnly = data.history === undefined;
-  const showForm = (!datesOnly || coachUpload) && !readOnly && !submissionClosed && (formOpen || !hasCurrent);
+  // A club whose entry the server would refuse (not accepted yet, and a certificate exists) gets no form.
+  const showForm = (!datesOnly || coachUpload) && !readOnly && !submissionClosed && data.entryAllowed !== false && (formOpen || !hasCurrent);
   // A coach without file access gets no certificate id, but the upload still replaces the row.
   const replacing = hasCurrent || (coachUpload && state !== "MISSING");
   // While the form is open the status shrinks, so the whole section fits a 1280×800 screen.
@@ -492,7 +493,7 @@ export const MedicalSection = ({
                   {t("medical.actions.open")}
                 </PrimaryButton>
               )}
-              {!showForm && !readOnly && !submissionClosed && (
+              {!showForm && !readOnly && !submissionClosed && data.entryAllowed !== false && (
                 <Button size="small" variant="outlined" color="inherit" startIcon={<AddIcon />} onClick={() => setFormOpen(true)}
                   sx={{ ...actionSx, borderColor: "divider" }}>
                   {t("medical.actions.new")}

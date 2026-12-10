@@ -41,9 +41,11 @@ export const PlayerMedicalMenu = ({ profileId, name }: { profileId: string; name
   const canVerify = Boolean(data?.required) && hasRow && !data?.verified && positive && (verifyMethod === "ORIGINAL" || canOpen);
   // While the coach's club cannot collect, it sees nothing of the child (403), and the entry is not offered.
   const closed = data?.submissionOpen === false || (Boolean(error) && problemDetail(error).status === 403);
-  const canEnter = Boolean(data?.required) && !closed;
+  // Before the family accepted the club, an entry only goes through while the child has no certificate yet: the server says which.
+  const canEnter = Boolean(data?.required) && !closed && data?.entryAllowed !== false;
   const canUpload = canEnter && fileMode;
-  const nothing = data && !closed && !canOpen && !canVerify && !canEnter;
+  // A pending acceptance is its own explanation: not also "nothing to do".
+  const nothing = data && !closed && !data.acceptancePending && !canOpen && !canVerify && !canEnter;
 
   const open = async () => {
     setAnchor(null);

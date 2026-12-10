@@ -586,7 +586,7 @@ class MedicalVerificationTest {
 
     private static ClubMedicalStatusItem item(String status, boolean competing) {
         return new ClubMedicalStatusItem(UUID.randomUUID(), "A", "B", List.of(), status,
-                null, null, competing, null, null, false, null, null, false);
+                null, null, competing, null, null, false, null, null, false, true);
     }
 
     private static Team team(Club club, String name, MedicalEvidence evidence) {

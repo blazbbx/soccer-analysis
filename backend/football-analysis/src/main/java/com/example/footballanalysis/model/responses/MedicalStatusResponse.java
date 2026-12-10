@@ -23,6 +23,9 @@ import java.util.UUID;
  * requiring, ready clubs whose notice the family has not accepted yet, each with its law and notice; both only to the
  * parent and the child's own account. {@code acceptancePending}: only to a club admin or a coach, true while the family
  * has not accepted its club, so it sees no certificate.
+ * {@code entryAllowed}: only to a club admin or a coach, whether its own entry (upload or in person) goes through now:
+ * false while the family has not accepted its club and the child already has a certificate, which the server refuses
+ * with 409 {@code club_not_accepted}.
  * {@code submissionOpen}: a new certificate can be submitted now, because a requiring club is ready: for the parent and
  * the child any requiring club, for a club admin or a coach its own club.
  * {@code verifyMethod}: only to a coach who sees an unverified certificate, the method its verification takes
@@ -65,6 +68,7 @@ public record MedicalStatusResponse(
         List<MedicalNoticeItem> seenBy,
         List<MedicalNoticeItem> clubsAwaitingAcceptance,
         Boolean acceptancePending,
+        Boolean entryAllowed,
         Boolean submissionOpen,
         String verifyMethod
 ) {

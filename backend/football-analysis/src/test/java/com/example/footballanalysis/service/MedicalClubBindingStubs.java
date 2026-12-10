@@ -50,6 +50,7 @@ final class MedicalClubBindingStubs {
             return;
         }
         when(access.actorClubsFor(any(), eq(profileId))).thenReturn(Set.of(club.getId()));
+        when(access.acceptedActorClubsFor(any(), eq(profileId))).thenReturn(Set.of(club.getId()));
         // The family accepted the club, so seeing answers as reaching.
         when(access.acceptedClubIds(profileId)).thenReturn(Set.of(club.getId()));
         when(access.isClubAdminSeeing(any(), eq(profileId))).thenAnswer(call ->

@@ -22,6 +22,7 @@ import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.MedicalClubAcceptanceRequest;
 import com.example.footballanalysis.model.requests.MedicalInPersonRequest;
+import com.example.footballanalysis.model.requests.MedicalRejectionRequest;
 import com.example.footballanalysis.model.requests.MedicalVerificationRequest;
 import com.example.footballanalysis.model.requests.SubmitMedicalCertificateRequest;
 import com.example.footballanalysis.model.responses.MedicalNoticeItem;
@@ -67,7 +68,10 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -117,6 +121,8 @@ class MedicalClubBindingTest {
     private MedicalCertificate pending;
     /** The repository's acceptances. */
     private final Set<MedicalClubAcceptanceId> acceptances = new HashSet<>();
+    /** The saved acceptance rows, as the repository would keep them. */
+    private final java.util.Map<MedicalClubAcceptanceId, MedicalClubAcceptance> acceptanceRows = new java.util.HashMap<>();
 
     @BeforeEach
     void setUp() {
@@ -166,8 +172,17 @@ class MedicalClubBindingTest {
         when(acceptanceRepository.save(any())).thenAnswer(call -> {
             MedicalClubAcceptance acceptance = call.getArgument(0);
             acceptances.add(acceptance.getId());
+            acceptanceRows.put(acceptance.getId(), acceptance);
             return acceptance;
         });
+        when(acceptanceRepository.findEarliestAcceptedAt(any(), anyCollection())).thenAnswer(call -> acceptanceRows.values().stream()
+                .filter(row -> row.getId().getPlayerProfileId().equals(call.getArgument(0))
+                        && call.<java.util.Collection<UUID>>getArgument(1).contains(row.getId().getClubId()))
+                .map(MedicalClubAcceptance::getAcceptedAt)
+                .min(java.util.Comparator.naturalOrder())
+                .orElse(null));
+        when(certificateRepository.findLatestHistoryByProfileId(anna.getId()))
+                .thenAnswer(call -> Optional.ofNullable(current).filter(row -> !row.isCurrent()));
         when(acceptanceRepository.findClubIdsByProfileId(any())).thenAnswer(call -> acceptances.stream()
                 .filter(id -> id.getPlayerProfileId().equals(call.getArgument(0)))
                 .map(MedicalClubAcceptanceId::getClubId)
@@ -399,6 +414,35 @@ class MedicalClubBindingTest {
     }
 
     @Test
+    void theClubListOffersAnEntryOnlyWhereTheServerTakesIt() {
+        when(teamRepository.findByClub_Id(piros.getId())).thenReturn(List.of(pirosTeam));
+        when(teamRepository.findByClub_Id(kek.getId())).thenReturn(List.of(kekTeam));
+        when(teamRosterRepository.findProfileIdsByTeamId(any())).thenReturn(List.of(anna.getId()));
+        when(playerProfileRepository.findAllById(anyCollection())).thenReturn(List.of(anna));
+
+        // A club that cannot collect: no entry.
+        assertThat(service.clubStatus(piros.getId(), null, null, null, null, pirosAdmin).page().items().get(0).entryAllowed()).isFalse();
+
+        // Ready, not accepted, no certificate yet: the first one may be entered.
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        assertThat(service.clubStatus(piros.getId(), null, null, null, null, pirosAdmin).page().items().get(0).entryAllowed()).isTrue();
+
+        // The family submits while only Kék FC is ready: Piros SE is not accepted and the child has a certificate now.
+        when(compliance.isClubReady(piros)).thenReturn(false);
+        submitByParent();
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        var pirosItem = service.clubStatus(piros.getId(), null, null, null, null, pirosAdmin).page().items().get(0);
+        assertThat(pirosItem.status()).isEqualTo("MISSING");
+        assertThat(pirosItem.entryAllowed()).isFalse();
+        assertCode(() -> service.submitInPerson(anna.getId(), new MedicalInPersonRequest("VERSENYEZHET", UNTIL, true), pirosAdmin),
+                "error.medical.club_not_accepted");
+
+        var kekItem = service.clubStatus(kek.getId(), null, null, null, null, kekAdmin).page().items().get(0);
+        assertThat(kekItem.status()).isEqualTo("UNVERIFIED");
+        assertThat(kekItem.entryAllowed()).isTrue();
+    }
+
+    @Test
     void aCoachWhoseClubAsksForTheDateOnlyChecksThePaperAndACoachWithoutFileAccessCannotVerifyTheFile() {
         // Piros SE asks for the redacted copy, Kék FC for the date only; the row has a file and both clubs are accepted.
         when(compliance.isClubReady(piros)).thenReturn(true);
@@ -488,6 +532,129 @@ class MedicalClubBindingTest {
         uploadByParent();
         service.complete(anna.getId(), pending.getId(), parent);
         assertThat(service.getStatus(anna.getId(), kekCoach).verifyMethod()).isEqualTo("FILE");
+    }
+
+    // ---------------------------------------------------------------- review of PR 13
+
+    @Test
+    void aClubEntryKeepsTheFamilysAcceptanceRecord() {
+        submitByParent();
+        MedicalClubAcceptanceId kekId = new MedicalClubAcceptanceId(anna.getId(), kek.getId());
+        MedicalClubAcceptance familys = acceptanceRows.get(kekId);
+        assertThat(familys.getAcceptedByUserId()).isEqualTo(parent.getId());
+
+        service.submitInPerson(anna.getId(), new MedicalInPersonRequest("IDEIGLENESEN_ELTILTVA", UNTIL, true), kekCoach);
+
+        assertThat(acceptanceRows.get(kekId)).isSameAs(familys);
+        assertThat(acceptanceRows.get(kekId).getAcceptedByUserId()).isEqualTo(parent.getId());
+        verify(acceptanceRepository, times(1)).save(any());
+    }
+
+    @Test
+    void theFamilysNewSubmissionStillRefreshesItsAcceptance() {
+        submitByParent();
+        submitByParent();
+
+        verify(acceptanceRepository, times(2)).save(any());
+    }
+
+    @Test
+    void aClubAdminVerifiesThroughTheAcceptedClubEvenIfAnotherOfItsClubsAsksForTheFile() {
+        // Kék FC (accepted) asks for the date only; Piros SE (ready, not accepted) asks for the file. The row has one.
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        pirosTeam.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
+        current = row();
+        current.setObjectKey("medical/" + anna.getId() + "/" + current.getId());
+        accept(kek);
+        User both = user(UserRole.CLUB_ADMIN);
+        when(userAccessService.hasHat(both, UserRole.CLUB_ADMIN)).thenReturn(true);
+        when(userAccessService.isClubAdmin(both, kek.getId())).thenReturn(true);
+        when(userAccessService.isClubAdmin(both, piros.getId())).thenReturn(true);
+
+        service.verify(anna.getId(), new MedicalVerificationRequest("VERSENYEZHET", UNTIL, "ORIGINAL"), both);
+
+        assertThat(current.getVerificationMethod()).isEqualTo(MedicalCertificate.VerificationMethod.ORIGINAL);
+        assertThat(current.getVerifiedByRole()).isEqualTo(MedicalSubmitterRole.CLUB_ADMIN);
+    }
+
+    @Test
+    void aCoachOfAnAcceptedAndANotAcceptedClubIsOfferedThePaperCheck() {
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        pirosTeam.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
+        piros.setMedicalCoachFileAccess(true);
+        current = row();
+        current.setObjectKey("medical/" + anna.getId() + "/" + current.getId());
+        accept(kek);
+        when(teamMembershipQuery.isCoachOnTeam(kekCoach.getId(), pirosTeam.getId())).thenReturn(true);
+
+        assertThat(service.getStatus(anna.getId(), kekCoach).verifyMethod()).isEqualTo("ORIGINAL");
+        service.verify(anna.getId(), new MedicalVerificationRequest("VERSENYEZHET", UNTIL, "ORIGINAL"), kekCoach);
+        assertThat(current.isVerified()).isTrue();
+    }
+
+    @Test
+    void theClubThatRejectedACertificateSeesWhy() {
+        submitByParent();
+
+        MedicalStatusResponse afterReject = service.reject(anna.getId(),
+                new MedicalRejectionRequest("VERSENYEZHET", UNTIL, "ORIGINAL", "ILLEGIBLE"), kekAdmin);
+
+        assertThat(afterReject.status()).isEqualTo("MISSING");
+        assertThat(afterReject.rejectionReason()).isEqualTo("ILLEGIBLE");
+        assertThat(afterReject.rejectedByRole()).isEqualTo("CLUB_ADMIN");
+        assertThat(afterReject.rejectedAt()).isEqualTo(NOW);
+        assertThat(afterReject.history()).isEmpty();
+        assertThat(service.getStatus(anna.getId(), kekAdmin).rejectionReason()).isEqualTo("ILLEGIBLE");
+
+        // A club the family has not accepted learns nothing about it.
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        assertThat(service.getStatus(anna.getId(), pirosAdmin).rejectionReason()).isNull();
+
+        // Nor does a club the family accepts only after the rejection: it never saw that paper. The family still sees why.
+        MedicalClubAcceptance later = new MedicalClubAcceptance();
+        later.setId(new MedicalClubAcceptanceId(anna.getId(), piros.getId()));
+        later.setAcceptedAt(NOW.plusSeconds(60));
+        later.setAcceptedByUserId(parent.getId());
+        acceptances.add(later.getId());
+        acceptanceRows.put(later.getId(), later);
+        MedicalStatusResponse pirosView = service.getStatus(anna.getId(), pirosAdmin);
+        assertThat(pirosView.acceptancePending()).isFalse();
+        assertThat(pirosView.rejectionReason()).isNull();
+        assertThat(pirosView.rejectedAt()).isNull();
+        MedicalCertificate rejectedRow = current;
+        when(certificateRepository.findHistoryByProfileId(anna.getId())).thenReturn(List.of(rejectedRow));
+        assertThat(service.getStatus(anna.getId(), parent).rejectionReason()).isEqualTo("ILLEGIBLE");
+    }
+
+    @Test
+    void theStatusTellsAClubWhetherItsEntryGoesThrough() {
+        when(compliance.isClubReady(piros)).thenReturn(true);
+
+        // No certificate yet: a club the family has not accepted may enter the first one.
+        assertThat(service.getStatus(anna.getId(), pirosCoach).entryAllowed()).isTrue();
+        assertThat(service.getStatus(anna.getId(), pirosAdmin).entryAllowed()).isTrue();
+
+        submitByParent();
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        acceptances.remove(new MedicalClubAcceptanceId(anna.getId(), piros.getId()));
+
+        assertThat(service.getStatus(anna.getId(), pirosCoach).entryAllowed()).isFalse();
+        assertThat(service.getStatus(anna.getId(), pirosAdmin).entryAllowed()).isFalse();
+        assertThat(service.getStatus(anna.getId(), kekCoach).entryAllowed()).isTrue();
+        assertThat(service.getStatus(anna.getId(), parent).entryAllowed()).isNull();
+    }
+
+    @Test
+    void acceptingAClubLocksTheProfileFirst() {
+        submitByParent();
+        when(compliance.isClubReady(piros)).thenReturn(true);
+        clearInvocations(playerProfileRepository);
+
+        service.acceptClub(anna.getId(), new MedicalClubAcceptanceRequest(piros.getId(), true), parent);
+
+        org.mockito.InOrder order = inOrder(playerProfileRepository, acceptanceRepository);
+        order.verify(playerProfileRepository).findByIdForUpdate(anna.getId());
+        order.verify(acceptanceRepository).save(any());
     }
 
     // ---------------------------------------------------------------- helpers

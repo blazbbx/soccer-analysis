@@ -1,6 +1,7 @@
 package com.example.footballanalysis.repository;
 
 import com.example.footballanalysis.model.db.MedicalCertificate;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -37,14 +38,24 @@ public interface MedicalCertificateRepository extends JpaRepository<MedicalCerti
             """)
     List<MedicalCertificate> findPendingByProfileId(@Param("profileId") UUID profileId);
 
-    /** Superseded and withdrawn rows, newest first. Pending and current rows are not history. */
+    /** Superseded and withdrawn rows, newest first, at most {@code limit} of them. Pending and current rows are not history. */
     @Query("""
             select c from MedicalCertificate c
             where c.playerProfileId = :profileId
               and c.completedAt is not null and (c.supersededAt is not null or c.withdrawnAt is not null)
             order by c.createdAt desc
             """)
-    List<MedicalCertificate> findHistoryByProfileId(@Param("profileId") UUID profileId);
+    List<MedicalCertificate> findHistoryByProfileId(@Param("profileId") UUID profileId, Limit limit);
+
+    /** The whole history, newest first. */
+    default List<MedicalCertificate> findHistoryByProfileId(UUID profileId) {
+        return findHistoryByProfileId(profileId, Limit.unlimited());
+    }
+
+    /** The newest history row: after a rejection, the rejected row, which tells why the child has no certificate. */
+    default Optional<MedicalCertificate> findLatestHistoryByProfileId(UUID profileId) {
+        return findHistoryByProfileId(profileId, Limit.of(1)).stream().findFirst();
+    }
 
     @Query("select c from MedicalCertificate c where c.playerProfileId = :profileId and c.objectKey is not null")
     List<MedicalCertificate> findWithFileByProfileId(@Param("profileId") UUID profileId);

@@ -155,7 +155,12 @@ class FlywayMedicalCertificatesMigrationTest {
                     case when ? then now() end, ?::uuid[])
                 """.formatted(schema);
         // Anna's current row was meant for both clubs; Béla's only old row for Kék FC.
-        jdbc.update(insert, UUID.randomUUID(), anna, false, "{" + kek + "," + piros + "}");
+        UUID annasRow = UUID.randomUUID();
+        jdbc.update(insert, annasRow, anna, false, "{" + kek + "," + piros + "}");
+        // Anna's submission showed Kék FC's notice version 2, which the club replaced since; Piros SE's audit row is gone.
+        jdbc.update("insert into " + schema + ".audit_events (id, created_at, details, event_type, target_id, target_type) "
+                        + "values (?, now(), ?, 'MEDICAL_CERTIFICATE_SUBMITTED', ?, 'MEDICAL_CERTIFICATE')",
+                UUID.randomUUID(), "profileId=" + anna + ",evidence=DATE_ONLY,notices=" + kek + ":2", annasRow.toString());
         jdbc.update(insert, UUID.randomUUID(), bela, true, "{" + kek + "}");
 
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
@@ -163,8 +168,11 @@ class FlywayMedicalCertificatesMigrationTest {
 
         assertThat(jdbc.queryForList("select club_id from " + schema + ".medical_club_acceptances where player_profile_id = ?", UUID.class, anna))
                 .containsExactlyInAnyOrder(kek, piros);
+        // The version the family was shown, not the club's version at migration time; unknown without the audit row.
         assertThat(jdbc.queryForObject("select notice_version from " + schema + ".medical_club_acceptances where player_profile_id = ? and club_id = ?",
-                Integer.class, anna, kek)).isEqualTo(3);
+                Integer.class, anna, kek)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select notice_version from " + schema + ".medical_club_acceptances where player_profile_id = ? and club_id = ?",
+                Integer.class, anna, piros)).isNull();
         assertThat(jdbc.queryForObject("select count(*) from " + schema + ".medical_club_acceptances where player_profile_id = ?", Integer.class, bela))
                 .isZero();
     }

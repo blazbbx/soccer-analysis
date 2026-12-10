@@ -180,6 +180,19 @@ public class MedicalAccessService {
         return clubs;
     }
 
+    /**
+     * The clubs of {@link #actorClubsFor} whose notice the family accepted: the only clubs this caller sees the
+     * certificate and verifies through.
+     */
+    public Set<UUID> acceptedActorClubsFor(User actor, UUID profileId) {
+        Set<UUID> clubs = actorClubsFor(actor, profileId);
+        if (clubs.isEmpty()) {
+            return clubs;
+        }
+        clubs.retainAll(acceptedClubIds(profileId));
+        return clubs;
+    }
+
     /** The ready requiring clubs this club admin runs; empty for anyone else and for the platform admin. */
     public Set<UUID> clubAdminClubsFor(User actor, UUID profileId) {
         if (!isClubAdminHat(actor)) {

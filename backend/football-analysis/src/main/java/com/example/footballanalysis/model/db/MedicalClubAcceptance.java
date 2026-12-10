@@ -28,8 +28,9 @@ public class MedicalClubAcceptance {
     @EmbeddedId
     private MedicalClubAcceptanceId id;
 
-    @Column(name = "notice_version", nullable = false)
-    private int noticeVersion;
+    /** The notice version the family accepted. Null: inferred from a certificate before acceptances were recorded, version unknown. */
+    @Column(name = "notice_version")
+    private Integer noticeVersion;
 
     @Column(name = "accepted_at", nullable = false)
     private Instant acceptedAt;
