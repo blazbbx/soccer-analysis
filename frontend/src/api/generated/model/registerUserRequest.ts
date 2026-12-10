@@ -23,10 +23,11 @@ export interface RegisterUserRequest {
    */
   lastName?: string;
   /**
-   * @minLength 6
+   * @minLength 10
    * @maxLength 72
    */
   password: string;
+  /** @minLength 1 */
   inviteToken: string;
   childFirstName?: string;
   childLastName?: string;

@@ -565,7 +565,7 @@ class GlobalExceptionHandlerWebMvcTest {
             given(teamService.getMyTeams(null, UserRole.COACH))
                     .willThrow(new UnauthorizedException("Authentication is required to access this resource."));
 
-            mockMvc.perform(get("/api/teams/me").param("role", "COACH"))
+            mockMvc.perform(get("/api/teams/me").param("view", "COACH"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.status").value(401))
                     .andExpect(jsonPath("$.title").value("Unauthorized"))
@@ -578,7 +578,7 @@ class GlobalExceptionHandlerWebMvcTest {
             given(teamService.getMyTeams(any(), eq(UserRole.COACH)))
                     .willThrow(new BadRequestException("Authenticated token does not contain a supported role."));
 
-            mockMvc.perform(get("/api/teams/me").param("role", "COACH").with(jwt()))
+            mockMvc.perform(get("/api/teams/me").param("view", "COACH").with(jwt()))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.status").value(400))
                     .andExpect(jsonPath("$.title").value("Bad Request"))
@@ -591,7 +591,7 @@ class GlobalExceptionHandlerWebMvcTest {
             given(teamService.getMyTeams(any(), eq(UserRole.COACH)))
                     .willThrow(new NotFoundException("Coach not found for authenticated user: coach@test.com"));
 
-            mockMvc.perform(get("/api/teams/me").param("role", "COACH").with(jwt()))
+            mockMvc.perform(get("/api/teams/me").param("view", "COACH").with(jwt()))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.status").value(404))
                     .andExpect(jsonPath("$.title").value("Resource Not Found"))

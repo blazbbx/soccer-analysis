@@ -4,7 +4,6 @@ import com.example.footballanalysis.model.db.MedicalCertificate;
 import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.repository.AuditEventRepository;
 import com.example.footballanalysis.repository.ClubRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.MedicalCertificateRepository;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -35,8 +34,8 @@ import java.util.UUID;
  *     <li>Pending uploads older than 20 minutes are deleted, even when no new submission comes for that profile.</li>
  *     <li>A child still required but no longer asked for a file for 30 days loses only the file; the row with its
  *     result and date stays current (docs/sportorvosi-jogszeruseg.md, Módváltás).</li>
- *     <li>Sport medical audit rows ({@code MEDICAL_} event types) and break-glass rows older than the effective audit
- *     retention are deleted in one batch each (docs/sportorvosi-jogszeruseg.md, Megőrzés és takarítás). The effective
+ *     <li>Sport medical audit rows ({@code MEDICAL_} event types) older than the effective audit retention are
+ *     deleted in one batch (docs/sportorvosi-jogszeruseg.md, Megőrzés és takarítás). The effective
  *     retention is the larger of {@code app.medical.audit-retention-years} and the longest club history retention, so a
  *     history row never outlives the audit rows that tell who submitted, opened or withdrew it.</li>
  *     <li>File deletions that failed earlier are tried again.</li>
@@ -55,7 +54,6 @@ public class MedicalCleanupService {
     private final MedicalFileStore fileStore;
     private final AuditEventService auditEventService;
     private final AuditEventRepository auditEventRepository;
-    private final MedicalAdminAccessRepository adminAccessRepository;
     private final ClubRepository clubRepository;
     private final int auditRetentionYears;
     private final Clock clock;
@@ -67,7 +65,6 @@ public class MedicalCleanupService {
                                  MedicalFileStore fileStore,
                                  AuditEventService auditEventService,
                                  AuditEventRepository auditEventRepository,
-                                 MedicalAdminAccessRepository adminAccessRepository,
                                  ClubRepository clubRepository,
                                  @Value("${app.medical.audit-retention-years:3}") int auditRetentionYears,
                                  Clock clock,
@@ -78,7 +75,6 @@ public class MedicalCleanupService {
         this.fileStore = fileStore;
         this.auditEventService = auditEventService;
         this.auditEventRepository = auditEventRepository;
-        this.adminAccessRepository = adminAccessRepository;
         this.clubRepository = clubRepository;
         this.auditRetentionYears = auditRetentionYears;
         this.clock = clock;
@@ -95,7 +91,7 @@ public class MedicalCleanupService {
         profileIds.addAll(certificateRepository.findProfileIdsWithPendingBefore(now.minus(MedicalCertificateService.PENDING_TTL)));
         profileIds.addAll(playerProfileRepository.findIdsWithMedicalFileNotRequiredBefore(now.minus(GRACE)));
 
-        Result total = new Result(0, 0, 0, 0, 0, 0);
+        Result total = new Result(0, 0, 0, 0, 0);
         for (UUID profileId : profileIds) {
             try {
                 Result one = transaction.execute(status -> cleanProfile(profileId, now));
@@ -121,9 +117,9 @@ public class MedicalCleanupService {
             log.warn("Medical file deletion retry failed", ex);
         }
         log.info("Medical cleanup: {} certificates withdrawn after the grace period, {} files no longer asked for removed, "
-                        + "{} history rows and {} unfinished uploads deleted, {} audit rows and {} break-glass rows deleted",
+                        + "{} history rows and {} unfinished uploads deleted, {} audit rows deleted",
                 total.withdrawn(), total.filesRemoved(), total.historyDeleted(), total.pendingDeleted(),
-                total.auditDeleted(), total.adminAccessesDeleted());
+                total.auditDeleted());
         return total;
     }
 
@@ -138,14 +134,13 @@ public class MedicalCleanupService {
         Instant cutoff = ZonedDateTime.ofInstant(now, clock.getZone()).minusYears(years).toInstant();
         // audit_events.created_at is the JVM's local time without a zone (AuditEvent#prePersist), so the cutoff is too.
         int audit = auditEventRepository.deleteMedicalBefore(LocalDateTime.ofInstant(cutoff, ZoneId.systemDefault()));
-        int accesses = adminAccessRepository.deleteCreatedBefore(cutoff);
-        return new Result(0, 0, 0, 0, audit, accesses);
+        return new Result(0, 0, 0, 0, audit);
     }
 
     private Result cleanProfile(UUID profileId, Instant now) {
         PlayerProfile profile = playerProfileRepository.findByIdForUpdate(profileId).orElse(null);
         if (profile == null) {
-            return new Result(0, 0, 0, 0, 0, 0);
+            return new Result(0, 0, 0, 0, 0);
         }
         List<MedicalFileStore.KeyRef> keys = new ArrayList<>();
         int withdrawn = 0;
@@ -213,15 +208,15 @@ public class MedicalCleanupService {
             }
         }
         fileStore.deleteAfterCommit(keys);
-        return new Result(withdrawn, historyDeleted, pendingDeleted, filesRemoved, 0, 0);
+        return new Result(withdrawn, historyDeleted, pendingDeleted, filesRemoved, 0);
     }
 
     public record Result(int withdrawn, int historyDeleted, int pendingDeleted, int filesRemoved,
-                         int auditDeleted, int adminAccessesDeleted) {
+                         int auditDeleted) {
         Result plus(Result other) {
             return new Result(withdrawn + other.withdrawn, historyDeleted + other.historyDeleted,
                     pendingDeleted + other.pendingDeleted, filesRemoved + other.filesRemoved,
-                    auditDeleted + other.auditDeleted, adminAccessesDeleted + other.adminAccessesDeleted);
+                    auditDeleted + other.auditDeleted);
         }
     }
 }

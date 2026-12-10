@@ -86,17 +86,36 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             @Param("clubId") UUID clubId,
             @Param("pattern") String pattern);
 
-    @Query("""
-            select u from User u
-            where u.id in (
-                select link.user.id from PlayerParent link
-                where link.playerProfile.id in (
-                    select roster.playerProfile.id from TeamRoster roster where roster.team.id = :teamId
-                )
-              )
-            order by u.lastName, u.firstName
-            """)
-    List<User> findParentsOnTeam(@Param("teamId") UUID teamId);
+    /**
+     * A klubtagok egy lapja keresés nélkül. Nem a {@link #findClubMemberPage} „%” mintával: az előkészített
+     * utasítás néhány futás után általános tervre vált, és az a mintát nem ismerve a névfeltételt erősen
+     * szűrőnek becsüli. Ezért a trigram indexekből indulna, amelyek „%”-ra minden felhasználót visszaadnak, így
+     * minden hívás a teljes users táblát olvasná. A {@code = ANY(ARRAY(...))} miatt a tagok azonosítói előbb
+     * egy tömbbe kerülnek, és a felhasználók sorait az elsődleges kulcs indexe adja. Egy sima {@code IN} mellett a
+     * tervező a teljes users táblát olvasná egy hash join kedvéért. Így a költség a klub méretével nő, nem az
+     * összes felhasználóéval. A terheléses mérés mutatta ki (docs/funkciok/lekerdezesek/terheleses-meres.md, 6.3).
+     */
+    @Query(value = """
+            SELECT u.id AS id, count(*) OVER () AS total FROM users u
+            WHERE u.id = ANY(ARRAY(
+            """ + ClubMembershipSql.MEMBER_IDS + """
+            ))
+            ORDER BY u.last_name ASC NULLS LAST, u.first_name ASC NULLS LAST, u.id ASC
+            LIMIT :limit OFFSET :offset
+            """, nativeQuery = true)
+    List<ClubMemberRow> findAllClubMemberPage(
+            @Param("clubId") UUID clubId,
+            @Param("limit") int limit,
+            @Param("offset") int offset);
+
+    /** A klub összes tagjának száma, a {@link #findAllClubMemberPage} túllapozott lapjához. */
+    @Query(value = """
+            SELECT count(*) FROM users u
+            WHERE u.id = ANY(ARRAY(
+            """ + ClubMembershipSql.MEMBER_IDS + """
+            ))
+            """, nativeQuery = true)
+    long countAllUsersInClub(@Param("clubId") UUID clubId);
 
     @Query("""
             select roster.team.id, link.user

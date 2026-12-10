@@ -36,7 +36,6 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -114,7 +113,7 @@ class MedicalSettingsServiceTest {
         assertThat(response.mode()).isEqualTo("ON");
         assertThat(club.getMedicalAcknowledgedAt()).isEqualTo(NOW);
         assertThat(club.getMedicalHistoryRetentionYears()).isEqualTo(5);
-        verify(medicalRequirement).recalculate(eq(List.of(onlyHere, alsoElsewhere)), any());
+        verify(medicalRequirement).recalculate(eq(List.of(onlyHere, alsoElsewhere)));
     }
 
     @Test
@@ -169,7 +168,7 @@ class MedicalSettingsServiceTest {
         // The whole roster in one go, the same set recalculate locks, so two switches cannot deadlock.
         order.verify(medicalRequirement).lockProfiles(List.of(onlyHere, alsoElsewhere));
         order.verify(medicalRequirement).requiredProfileIdsNow(Set.of(onlyHere, alsoElsewhere));
-        order.verify(medicalRequirement).recalculate(eq(List.of(onlyHere, alsoElsewhere)), any());
+        order.verify(medicalRequirement).recalculate(eq(List.of(onlyHere, alsoElsewhere)));
         assertThat(here.getObjectKey()).isNull();
         assertThat(both.getObjectKey()).isNull();
     }
@@ -200,15 +199,14 @@ class MedicalSettingsServiceTest {
     }
 
     @Test
-    void switchingOffHandsTheClubsThatRequiredTheChildBeforeToRecalculate() {
+    void switchingOffRecalculatesTheWholeRoster() {
         club.setMedicalMode(MedicalMode.ON);
         when(medicalRequirement.requiredProfileIds(anyCollection())).thenReturn(Set.of(onlyHere));
-        when(medicalRequirement.requiringClubIdsNow(Set.of(onlyHere))).thenReturn(Map.of(onlyHere, Set.of(club.getId())));
         when(medicalRequirement.requiredProfileIdsNow(anyCollection())).thenReturn(Set.of());
 
         service.updateClubSettings(club.getId(), clubRequest("OFF", null, true, null), admin);
 
-        verify(medicalRequirement).recalculate(List.of(onlyHere, alsoElsewhere), Map.of(onlyHere, Set.of(club.getId())));
+        verify(medicalRequirement).recalculate(List.of(onlyHere, alsoElsewhere));
         verify(userAccessService).requireOwnClubAdmin(admin, club.getId());
     }
 

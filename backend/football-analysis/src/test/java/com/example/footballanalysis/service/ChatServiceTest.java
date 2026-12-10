@@ -19,7 +19,6 @@ import com.example.footballanalysis.repository.ClipRepository;
 import com.example.footballanalysis.repository.PlayerParentRepository;
 import com.example.footballanalysis.repository.TeamMessageRepository;
 import com.example.footballanalysis.repository.TeamRepository;
-import com.example.footballanalysis.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,9 +53,6 @@ class ChatServiceTest {
     private TeamRepository teamRepository;
 
     @Mock
-    private UserRepository userRepository;
-
-    @Mock
     private UserAccessService userAccessService;
 
     @Mock
@@ -75,7 +71,6 @@ class ChatServiceTest {
         return new ChatService(
                 teamMessageRepository,
                 teamRepository,
-                userRepository,
                 userAccessService,
                 sseNotificationService,
                 playerParentRepository,
@@ -418,15 +413,6 @@ class ChatServiceTest {
         parent.setId(UUID.randomUUID());
         TestHats.grant(parent, primaryRole);
         return parent;
-    }
-
-    private void savesMessages() {
-        when(teamMessageRepository.save(any(TeamMessage.class))).thenAnswer(invocation -> {
-            TeamMessage saved = invocation.getArgument(0);
-            saved.setId(UUID.randomUUID());
-            saved.setCreatedAt(LocalDateTime.of(2026, 5, 10, 12, 0));
-            return saved;
-        });
     }
 
     private void allowSend(User sender, UUID teamId, Clip clip) {

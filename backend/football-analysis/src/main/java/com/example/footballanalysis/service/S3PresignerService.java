@@ -55,10 +55,6 @@ public class S3PresignerService {
         }
     }
 
-    public String generateUploadUrl(String fileName) {
-        return generateUploadUrl(rawVideoBucket, fileName);
-    }
-
     /** Raw match video upload with the declared size signed in, so MinIO refuses any other length. */
     public String generateRawVideoUploadUrl(String fileName, long contentLength) {
         return generateUploadUrl(rawVideoBucket, fileName, "video/mp4", contentLength, Duration.ofMinutes(15));
@@ -67,41 +63,6 @@ public class S3PresignerService {
     /** Clip composition file upload with the declared size signed in. */
     public String generateClipUploadUrl(String fileName, String contentType, long contentLength) {
         return generateUploadUrl(clipsBucket, fileName, contentType, contentLength, Duration.ofMinutes(15));
-    }
-
-    public String generateClipUploadUrl(String fileName) {
-        return generateUploadUrl(clipsBucket, fileName);
-    }
-
-    public String generateClipUploadUrl(String fileName, String contentType) {
-        return generateUploadUrl(clipsBucket, fileName, contentType);
-    }
-
-    public String generateUploadUrl(String bucketName, String fileName) {
-        return generateUploadUrl(bucketName, fileName, "video/mp4");
-    }
-
-    public String generateUploadUrl(String bucketName, String fileName, String contentType) {
-        log.debug("Generating pre-signed upload URL for file: {} in bucket: {}", fileName, bucketName);
-        try {
-            PutObjectRequest objectRequest = PutObjectRequest.builder()
-                    .bucket(bucketName)
-                    .key(fileName)
-                    .contentType(contentType)
-                    .build();
-
-            PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-                    .signatureDuration(Duration.ofMinutes(15)) // Valid for 15 minutes
-                    .putObjectRequest(objectRequest)
-                    .build();
-
-            String presignedUrl = s3Presigner.presignPutObject(presignRequest).url().toString();
-
-            log.debug("Pre-signed URL successfully generated for file: {}", fileName);
-            return presignedUrl; 
-        } catch (Exception ex) {
-            throw new ExternalServiceException("Nem sikerült feltöltési URL-t generálni a videóhoz.", ex);
-        }
     }
 
     /**
@@ -124,10 +85,6 @@ public class S3PresignerService {
         } catch (Exception ex) {
             throw new ExternalServiceException("Nem sikerült feltöltési URL-t generálni.", ex);
         }
-    }
-
-    public String generateClipDownloadUrl(String fileName) {
-        return generateDownloadUrl(clipsBucket, fileName, Duration.ofMinutes(10));
     }
 
     public String generateDownloadUrl(String bucketName, String fileName, Duration duration) {

@@ -1,17 +1,19 @@
 package com.example.footballanalysis.service;
 
+import com.example.footballanalysis.exception.CapacityExceededException;
+import com.example.footballanalysis.exception.TooManyRequestsException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.model.db.Match;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.repository.MatchRepository;
 import com.example.footballanalysis.repository.TeamRepository;
-import com.example.footballanalysis.repository.UserRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -37,7 +39,6 @@ public class SseNotificationService {
     private static final Logger log = LoggerFactory.getLogger(SseNotificationService.class);
 
     private final MatchRepository matchRepository;
-    private final UserRepository userRepository;
     private final UserAccessService userAccessService;
     private final TeamRepository teamRepository;
     private final ObjectMapper objectMapper;
@@ -55,6 +56,40 @@ public class SseNotificationService {
      */
     Executor teamSendExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** Heap an open team chat connection holds, mostly Tomcat's buffers of the request that stays open. Measured. */
+    static final long HEAP_PER_TEAM_CHAT_BYTES = 120 * 1024;
+    /**
+     * Share of Tomcat's connections (server.tomcat.max-connections) the derived limit may take. An open chat is an
+     * open connection, and past Tomcat's limit no new connection is accepted, so every other request would wait.
+     * The rest stays for them: with the default 8192 connections, 6963 chats and 1229 other connections.
+     */
+    static final int TEAM_CHAT_SHARE_OF_CONNECTIONS_PERCENT = 85;
+
+    /**
+     * Open team chat connections at most (app.chat.max-open-connections). 0: derived from the heap, see
+     * {@link #teamChatLimit()}. Without a limit enough open chats run the heap out, and then the whole backend stops.
+     */
+    @Value("${app.chat.max-open-connections:0}")
+    int maxOpenTeamChats;
+
+    /** Tomcat's connection limit, followed by the derived limit. Spring Boot's default is 8192. */
+    @Value("${server.tomcat.max-connections:8192}")
+    int tomcatMaxConnections = 8192;
+
+    /**
+     * Open team chat connections of one user at most (app.chat.max-open-per-user), 0 or less: no such limit. The
+     * client keeps one connection per browser tab, for the chat on screen, so a few tabs and devices stay well
+     * under it; a script calling the endpoint in a loop cannot take the whole server's places. Platform admins too.
+     */
+    @Value("${app.chat.max-open-per-user:5}")
+    int maxOpenTeamChatsPerUser = 5;
+
+    private final AtomicInteger openTeamChats = new AtomicInteger();
+    /** Open team chat connections per user. An entry goes when its count drops to zero. */
+    private final Map<UUID, Integer> openTeamChatsByUser = new ConcurrentHashMap<>();
+    /** Subscriptions refused at the limit since the last heartbeat, logged there as one line. */
+    private final AtomicInteger refusedTeamChats = new AtomicInteger();
+
     @PreDestroy
     void shutdownTeamSends() {
         if (teamSendExecutor instanceof ExecutorService executorService) {
@@ -62,12 +97,21 @@ public class SseNotificationService {
         }
     }
 
-    /** An open team chat connection and whose it is. platformAdmin comes from the subscriber's own token. */
-    record TeamChatConnection(UUID userId, boolean platformAdmin, SseEmitter emitter, Outbox outbox) {
-        TeamChatConnection(UUID userId, boolean platformAdmin, SseEmitter emitter) {
-            this(userId, platformAdmin, emitter, new Outbox());
+    /**
+     * An open team chat connection and whose it is. platformAdmin comes from the subscriber's own token. tab: the
+     * browser tab it was opened from, or null for a client that does not say.
+     */
+    record TeamChatConnection(UUID userId, boolean platformAdmin, SseEmitter emitter, Outbox outbox, TabKey tab) {
+        TeamChatConnection(UUID userId, boolean platformAdmin, SseEmitter emitter, TabKey tab) {
+            this(userId, platformAdmin, emitter, new Outbox(), tab);
         }
     }
+
+    /** One browser tab of one user. The client keeps its id across reloads of the tab (sessionStorage). */
+    record TabKey(UUID userId, UUID tabId) {}
+
+    /** The open connection of a tab, with the team whose chat it is. */
+    private record TabConnection(UUID teamId, TeamChatConnection connection) {}
 
     /** The events waiting for one connection, sent in order by at most one task at a time. */
     static final class Outbox {
@@ -75,6 +119,8 @@ public class SseNotificationService {
         private final AtomicInteger size = new AtomicInteger();
         private final AtomicBoolean draining = new AtomicBoolean();
         private volatile boolean closed;
+        /** The connection's place under the limit was given back. Several paths close a connection, it counts once. */
+        private final AtomicBoolean released = new AtomicBoolean();
     }
 
     /** completeAfter: close the connection once this event went out (the access revoked notice). */
@@ -86,6 +132,9 @@ public class SseNotificationService {
     private final Map<String, Set<SseEmitter>> emitters = new ConcurrentHashMap<>();
     // Open team-chat connections. Key = teamId. Only the currently opened chat is subscribed.
     private final Map<UUID, Set<TeamChatConnection>> teamEmitters = new ConcurrentHashMap<>();
+    // The open connection of each browser tab that told its id. A tab holds one chat, so a new subscription from the
+    // same tab (a reload, another chat opened) replaces this one.
+    private final Map<TabKey, TabConnection> connectionsByTab = new ConcurrentHashMap<>();
 
     public SseEmitter subscribe(String matchId, User actor) {
         Match match = matchRepository.findById(UUID.fromString(matchId))
@@ -169,10 +218,6 @@ public class SseNotificationService {
 
     public void notifyClientAfterCommit(String matchId, String status) {
         runAfterCommit(() -> notifyClient(matchId, status));
-    }
-
-    public void sendEventAfterCommit(String matchId, String eventName, Object data) {
-        runAfterCommit(() -> sendEvent(matchId, eventName, data));
     }
 
     private void runAfterCommit(Runnable action) {
@@ -392,10 +437,13 @@ public class SseNotificationService {
                     if (next.completeAfter()) {
                         outbox.closed = true;
                         connection.emitter().complete();
+                        // The place goes back only now: until the notice went out, the socket and its buffers were open.
+                        releaseTeamChat(connection);
                     }
                 } catch (IOException | IllegalStateException e) {
                     outbox.closed = true;
                     removeTeamEmitter(teamId, connection);
+                    releaseTeamChat(connection);
                     log.atDebug()
                             .setMessage("Team chat send failed for userId={}, teamId={}; connection removed")
                             .addArgument(connection.userId())
@@ -422,6 +470,7 @@ public class SseNotificationService {
         outbox.closed = true;
         outbox.events.clear();
         removeTeamEmitter(teamId, connection);
+        releaseTeamChat(connection);
         log.atWarn()
                 .setMessage("Cut off team chat of userId={} for teamId={}: {} events left unread")
                 .addArgument(connection.userId())
@@ -431,33 +480,55 @@ public class SseNotificationService {
                 .addKeyValue("user_id", connection.userId())
                 .addKeyValue("team_id", teamId)
                 .log();
-        // complete() waits for the send that is stuck on this connection, so it runs on its own thread.
-        try {
-            teamSendExecutor.execute(() -> {
-                try {
-                    connection.emitter().complete();
-                } catch (RuntimeException e) {
-                    // Already gone.
-                }
-            });
-        } catch (RejectedExecutionException e) {
-            // Shutting down: the connection goes with the server.
-        }
+        completeOnItsOwnThread(connection);
+    }
+
+    /** A subscription from a client that does not tell its tab: no replacement, only the limits. */
+    public SseEmitter subscribeToTeamChat(User user, UUID teamId) {
+        return subscribeToTeamChat(user, teamId, null);
     }
 
     /**
      * SSE a megnyitott csapat chatjéhez. Jogosultságot itt ellenőrizzük;
      * a broadcast már csak a feliratkozott kapcsolatoknak küld.
+     *
+     * <p>{@code tabId}: the browser tab the client subscribes from. Its earlier connection is closed and gives its
+     * place back before this one takes one. The browser only drops a reloaded tab's stream, the server would see that
+     * at the next failing heartbeat, 25 s or more later, and until then a few reloads would run into the user's limit.
+     * Only the same tab's own connection is replaced, so six real tabs still get 429 and do not close each other.
      */
-    public SseEmitter subscribeToTeamChat(User user, UUID teamId) {
+    public SseEmitter subscribeToTeamChat(User user, UUID teamId, UUID tabId) {
         userAccessService.requireTeamChatAccess(user, teamId);
+        TabKey tab = tabId == null ? null : new TabKey(user.getId(), tabId);
+        if (tab != null) {
+            TabConnection replaced = connectionsByTab.remove(tab);
+            if (replaced != null) {
+                closeReplaced(replaced);
+            }
+        }
+        reserveUserTeamChat(user.getId());
+        try {
+            reserveTeamChat();
+        } catch (RuntimeException e) {
+            releaseUserTeamChat(user.getId());
+            throw e;
+        }
 
-        SseEmitter emitter = newTeamChatEmitter();
-        TeamChatConnection connection = new TeamChatConnection(user.getId(), userAccessService.isAdmin(user), emitter);
+        SseEmitter emitter;
+        TeamChatConnection connection;
+        try {
+            emitter = newTeamChatEmitter();
+            connection = new TeamChatConnection(user.getId(), userAccessService.isAdmin(user), emitter, tab);
+        } catch (RuntimeException e) {
+            openTeamChats.decrementAndGet();
+            releaseUserTeamChat(user.getId());
+            throw e;
+        }
 
         Runnable cleanup = () -> {
             connection.outbox().closed = true;
             removeTeamEmitter(teamId, connection);
+            releaseTeamChat(connection);
         };
         emitter.onCompletion(() -> {
             cleanup.run();
@@ -508,10 +579,18 @@ public class SseNotificationService {
                     .addKeyValue("team_id", teamId)
                     .setCause(e)
                     .log();
+            cleanup.run();
             throw new RuntimeException("Failed to establish SSE connection", e);
         }
 
         teamEmitters.computeIfAbsent(teamId, key -> ConcurrentHashMap.newKeySet()).add(connection);
+        if (tab != null) {
+            // Two subscriptions of the same tab at once: the later one stays, the other is closed like a reload's.
+            TabConnection previous = connectionsByTab.put(tab, new TabConnection(teamId, connection));
+            if (previous != null && previous.connection() != connection) {
+                closeReplaced(previous);
+            }
+        }
         log.atInfo()
                 .setMessage("User {} subscribed to team chat teamId={}")
                 .addArgument(user.getId())
@@ -522,6 +601,128 @@ public class SseNotificationService {
                 .log();
 
         return emitter;
+    }
+
+    /**
+     * Takes a place for a new team chat connection, or refuses with 503 at the limit. Checked before the emitter
+     * exists, so a refused subscription holds no request buffers. The client retries with backoff.
+     */
+    private void reserveTeamChat() {
+        int limit = teamChatLimit();
+        if (openTeamChats.incrementAndGet() > limit) {
+            openTeamChats.decrementAndGet();
+            refusedTeamChats.incrementAndGet();
+            throw new CapacityExceededException("error.chat.live_full", null,
+                    "Too many team chats are open (limit " + limit + ")");
+        }
+    }
+
+    /**
+     * Takes one of the user's places, or refuses with 429 when the user already holds
+     * {@link #maxOpenTeamChatsPerUser}. Refused, not by closing the oldest: a closed tab would reconnect and close
+     * the next one, round and round. The client retries with backoff, so a sixth tab connects once one is closed.
+     * Only a tab's own earlier connection is replaced, before this runs (see {@link #subscribeToTeamChat(User, UUID, UUID)}).
+     */
+    private void reserveUserTeamChat(UUID userId) {
+        int limit = maxOpenTeamChatsPerUser;
+        if (limit <= 0) {
+            return;
+        }
+        AtomicBoolean taken = new AtomicBoolean();
+        openTeamChatsByUser.compute(userId, (id, open) -> {
+            int count = open == null ? 0 : open;
+            if (count >= limit) {
+                return open;
+            }
+            taken.set(true);
+            return count + 1;
+        });
+        if (!taken.get()) {
+            throw new TooManyRequestsException("error.chat.too_many_per_user", null,
+                    "Too many team chats are open for this user (limit " + limit + ")");
+        }
+    }
+
+    private void releaseUserTeamChat(UUID userId) {
+        if (maxOpenTeamChatsPerUser > 0) {
+            openTeamChatsByUser.computeIfPresent(userId, (id, open) -> open <= 1 ? null : open - 1);
+        }
+    }
+
+    /** Gives back the connection's place under the limit, once, whichever of its closing paths comes first. */
+    private void releaseTeamChat(TeamChatConnection connection) {
+        if (connection.outbox().released.compareAndSet(false, true)) {
+            openTeamChats.decrementAndGet();
+            releaseUserTeamChat(connection.userId());
+            TabKey tab = connection.tab();
+            if (tab != null) {
+                connectionsByTab.computeIfPresent(tab, (key, open) -> open.connection() == connection ? null : open);
+            }
+        }
+    }
+
+    /**
+     * The tab opened a new connection, so the old one is dead or about to be: out of the map, its place back at once,
+     * and closed. Its socket may stay open a moment after the place is given back, at most one per tab.
+     */
+    private void closeReplaced(TabConnection replaced) {
+        TeamChatConnection connection = replaced.connection();
+        Outbox outbox = connection.outbox();
+        outbox.closed = true;
+        outbox.events.clear();
+        removeTeamEmitter(replaced.teamId(), connection);
+        releaseTeamChat(connection);
+        completeOnItsOwnThread(connection);
+        log.atDebug()
+                .setMessage("Replaced team chat of userId={} for teamId={}: the same tab subscribed again")
+                .addArgument(connection.userId())
+                .addArgument(replaced.teamId())
+                .addKeyValue("event_type", "TEAM_CHAT_TAB_REPLACED")
+                .addKeyValue("user_id", connection.userId())
+                .addKeyValue("team_id", replaced.teamId())
+                .log();
+    }
+
+    /** complete() waits for a send that is stuck on this connection, so it runs on its own thread. */
+    private void completeOnItsOwnThread(TeamChatConnection connection) {
+        try {
+            teamSendExecutor.execute(() -> {
+                try {
+                    connection.emitter().complete();
+                } catch (RuntimeException e) {
+                    // Already gone.
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // Shutting down: the connection goes with the server.
+        }
+    }
+
+    /**
+     * The configured limit. With 0 it is derived from the two walls the measurement found, whichever comes first:
+     * the connections that fill half the heap, and {@value #TEAM_CHAT_SHARE_OF_CONNECTIONS_PERCENT}% of Tomcat's
+     * connections. Raising either (a bigger heap, server.tomcat.max-connections) raises it, nothing else to set.
+     */
+    int teamChatLimit() {
+        if (maxOpenTeamChats > 0) {
+            return maxOpenTeamChats;
+        }
+        long byHeap = Runtime.getRuntime().maxMemory() / 2 / HEAP_PER_TEAM_CHAT_BYTES;
+        // -1 is Tomcat's "no limit": then only the heap counts.
+        long byConnections = tomcatMaxConnections > 0
+                ? (long) tomcatMaxConnections * TEAM_CHAT_SHARE_OF_CONNECTIONS_PERCENT / 100
+                : Long.MAX_VALUE;
+        return (int) Math.max(1, Math.min(byHeap, byConnections));
+    }
+
+    /** Open team chat connections of one user. For tests. */
+    int openTeamChatConnectionsOf(UUID userId) {
+        return openTeamChatsByUser.getOrDefault(userId, 0);
+    }
+
+    /** Open team chat connections on the server. For tests. */
+    int openTeamChatConnections() {
+        return openTeamChats.get();
     }
 
     /** A new team chat connection, open for an hour. Tests override it to get an emitter whose sends block. */
@@ -555,6 +756,19 @@ public class SseNotificationService {
                     dropped++;
                 }
             }
+        }
+        int refused = refusedTeamChats.getAndSet(0);
+        if (refused > 0) {
+            log.atWarn()
+                    .setMessage("Team chat limit reached: {} subscriptions refused with 503 in the last round, {} open, limit {}")
+                    .addArgument(refused)
+                    .addArgument(openTeamChats.get())
+                    .addArgument(teamChatLimit())
+                    .addKeyValue("event_type", "TEAM_CHAT_LIMIT_REACHED")
+                    .addKeyValue("refused", refused)
+                    .addKeyValue("open", openTeamChats.get())
+                    .addKeyValue("limit", teamChatLimit())
+                    .log();
         }
         if (queued > 0 || dropped > 0 || revoked > 0) {
             log.atDebug()
@@ -595,9 +809,13 @@ public class SseNotificationService {
         }
     }
 
+    /**
+     * Out of the map now, so no new chat event reaches it; the notice goes after what is already queued, then it
+     * closes. The connection keeps its place until then: the drain gives it back after complete(), or the cleanup when
+     * the send fails or the emitter times out. Given back here, a team deletion could open more sockets than the limit.
+     */
     private void revoke(UUID teamId, TeamChatConnection connection) {
         removeTeamEmitter(teamId, connection);
-        // Out of the map now, so no new chat event reaches it; the notice goes after what is already queued, then it closes.
         enqueue(teamId, connection, SseEmitter.event().name(ACCESS_REVOKED).data(teamId.toString()), true);
         log.atInfo()
                 .setMessage("Closed team chat of userId={} for teamId={}: no access any more")

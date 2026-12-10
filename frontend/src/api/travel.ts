@@ -200,11 +200,6 @@ const parsedTravel = (value?: string | null) => {
   return parsed.isValid() ? parsed : null;
 };
 
-export const formatTravelWhen = (value?: string | null) => {
-  const parsed = parsedTravel(value);
-  return parsed ? parsed.format("YYYY-MM-DD HH:mm") : "";
-};
-
 export const formatTravelClock = (value?: string | null) => {
   const parsed = parsedTravel(value);
   return parsed ? parsed.format("H:mm") : "";

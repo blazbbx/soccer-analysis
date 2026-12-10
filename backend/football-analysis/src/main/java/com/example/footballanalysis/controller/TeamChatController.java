@@ -17,7 +17,6 @@ import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
@@ -119,6 +118,7 @@ public class TeamChatController {
      * Team chat SSE subscription endpoint.
      * A kliens ezt az endpoint-et használja az SSE kapcsolat létrehozásához.
      *
+     * @param tab a böngészőlap azonosítója (opcionális): ugyanannak a lapnak az új feliratkozása lecseréli a régit
      * @param jwt a hitelesítési token az aktuális felhasználó azonosításához
      * @return az SseEmitter objektum az real-time üzenetek fogadásához
      */
@@ -126,10 +126,26 @@ public class TeamChatController {
     @GetMapping(value = "/{teamId}/chat/subscribe", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter subscribeToTeamChat(
             @PathVariable UUID teamId,
+            @RequestParam(name = "tab", required = false) String tab,
             @AuthenticationPrincipal Jwt jwt
     ) {
         User user = userAccessService.resolveCurrentUser(jwt);
-        return sseNotificationService.subscribeToTeamChat(user, teamId);
+        return sseNotificationService.subscribeToTeamChat(user, teamId, parseTab(tab));
+    }
+
+    /**
+     * The browser tab's id: the same tab's new subscription replaces its old one. A missing or malformed id is not an
+     * error, the subscription only goes without replacement, as from an older client.
+     */
+    private static UUID parseTab(String tab) {
+        if (tab == null || tab.isBlank()) {
+            return null;
+        }
+        try {
+            return UUID.fromString(tab.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
 }

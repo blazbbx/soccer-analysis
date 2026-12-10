@@ -8,6 +8,7 @@ import {
 } from "react";
 import { HAT_RANK, ROLES, type Role } from "../types/roles";
 import { useAuth } from "./AuthContext";
+import { setMedicalView } from "../api/medical";
 
 interface ViewContextType {
   hats: Role[];
@@ -49,6 +50,8 @@ export const ViewProvider = ({ children }: { children: ReactNode }) => {
     setHydratedKey(viewKey);
     setActiveViewState(user && hats.length > 0 ? readStored(user.id, hats) : null);
   }
+  // Set during render, before any child's query runs: the sport medical calls answer in this hat.
+  setMedicalView(activeView);
 
   const setActiveView = useCallback(
     (hat: Role) => {

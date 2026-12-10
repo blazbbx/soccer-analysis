@@ -34,6 +34,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -191,9 +192,9 @@ class ClubServiceTest {
         User ceres = fan("Ceres", "Cili");
         when(userAccessService.resolveCurrentUser(jwt)).thenReturn(admin);
         when(clubRepository.existsById(clubId)).thenReturn(true);
-        when(userRepository.findClubMemberPage(clubId, "%", 2, 0))
+        when(userRepository.findAllClubMemberPage(clubId, 2, 0))
                 .thenReturn(List.of(row(alma.getId(), 3), row(beke.getId(), 3)));
-        when(userRepository.findClubMemberPage(clubId, "%", 2, 2)).thenReturn(List.of(row(ceres.getId(), 3)));
+        when(userRepository.findAllClubMemberPage(clubId, 2, 2)).thenReturn(List.of(row(ceres.getId(), 3)));
         when(userRepository.findAllById(List.of(alma.getId(), beke.getId()))).thenReturn(List.of(alma, beke));
         when(userRepository.findAllById(List.of(ceres.getId()))).thenReturn(List.of(ceres));
         when(userRepository.findClubMemberPage(clubId, "%ceres cili%", 2, 0)).thenReturn(List.of(row(ceres.getId(), 1)));
@@ -211,6 +212,9 @@ class ClubServiceTest {
         assertThat(found.total()).isEqualTo(1);
         assertThat(found.page()).isEqualTo(1);
         verify(userRepository, never()).countUsersInClub(any(), any());
+        verify(userRepository, never()).countAllUsersInClub(any());
+        // Without a search the "%" pattern query must not run: its generic plan reads the whole users table.
+        verify(userRepository, never()).findClubMemberPage(any(), eq("%"), anyInt(), anyInt());
     }
 
     @Test
@@ -229,7 +233,7 @@ class ClubServiceTest {
         User keycloakAdmin = fan("Ceres", "Cili");
         when(userAccessService.resolveCurrentUser(jwt)).thenReturn(admin);
         when(clubRepository.existsById(clubId)).thenReturn(true);
-        when(userRepository.findClubMemberPage(clubId, "%", 20, 0)).thenReturn(List.of(
+        when(userRepository.findAllClubMemberPage(clubId, 20, 0)).thenReturn(List.of(
                 row(thisClubAdmin.getId(), 3), row(otherClubAdmin.getId(), 3), row(keycloakAdmin.getId(), 3)));
         when(userRepository.findAllById(List.of(thisClubAdmin.getId(), otherClubAdmin.getId(), keycloakAdmin.getId())))
                 .thenReturn(List.of(thisClubAdmin, otherClubAdmin, keycloakAdmin));
@@ -254,8 +258,8 @@ class ClubServiceTest {
         TestHats.grant(admin, UserRole.ADMIN);
         when(userAccessService.resolveCurrentUser(jwt)).thenReturn(admin);
         when(clubRepository.existsById(clubId)).thenReturn(true);
-        when(userRepository.findClubMemberPage(clubId, "%", 2, 4)).thenReturn(List.of());
-        when(userRepository.countUsersInClub(clubId, "%")).thenReturn(3L);
+        when(userRepository.findAllClubMemberPage(clubId, 2, 4)).thenReturn(List.of());
+        when(userRepository.countAllUsersInClub(clubId)).thenReturn(3L);
 
         var page = service().listClubUsers(clubId, null, 3, 2, jwt);
 
@@ -280,6 +284,7 @@ class ClubServiceTest {
         assertThat(page.items()).isEmpty();
         assertThat(page.total()).isZero();
         verify(userRepository, never()).countUsersInClub(any(), any());
+        verify(userRepository, never()).countAllUsersInClub(any());
     }
 
     private static UserRepository.ClubMemberRow row(UUID id, long total) {

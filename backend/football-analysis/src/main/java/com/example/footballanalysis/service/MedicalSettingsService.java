@@ -147,7 +147,6 @@ public class MedicalSettingsService {
         List<UUID> profileIds = teamRosterRepository.findProfileIdsByClubId(clubId);
         Set<UUID> requiredBefore = medicalRequirement.requiredProfileIds(profileIds);
         Set<UUID> fileBefore = medicalRequirement.fileRequiredProfileIds(profileIds);
-        Map<UUID, Set<UUID>> clubsBefore = medicalRequirement.requiringClubIdsNow(requiredBefore);
         club.setMedicalMode(mode);
         club.setMedicalEvidence(evidence);
         if (turningOn) {
@@ -165,7 +164,7 @@ public class MedicalSettingsService {
         }
         clubRepository.save(club);
         removeFilesOfDroppedProfiles(profileIds, requiredBefore, fileBefore, request.confirmDeletion(), actor);
-        medicalRequirement.recalculate(profileIds, clubsBefore);
+        medicalRequirement.recalculate(profileIds);
 
         auditEventService.record(
                 "MEDICAL_SETTINGS_SET",
@@ -218,12 +217,11 @@ public class MedicalSettingsService {
         List<UUID> profileIds = teamRosterRepository.findProfileIdsByTeamId(teamId);
         Set<UUID> requiredBefore = medicalRequirement.requiredProfileIds(profileIds);
         Set<UUID> fileBefore = medicalRequirement.fileRequiredProfileIds(profileIds);
-        Map<UUID, Set<UUID>> clubsBefore = medicalRequirement.requiringClubIdsNow(requiredBefore);
         team.setMedicalMode(mode);
         team.setMedicalEvidence(evidence);
         teamRepository.save(team);
         removeFilesOfDroppedProfiles(profileIds, requiredBefore, fileBefore, request.confirmDeletion(), actor);
-        medicalRequirement.recalculate(profileIds, clubsBefore);
+        medicalRequirement.recalculate(profileIds);
 
         auditEventService.record(
                 "MEDICAL_SETTINGS_SET",

@@ -10,7 +10,7 @@ import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import VerifiedOutlinedIcon from "@mui/icons-material/VerifiedOutlined";
 import { useTranslation } from "react-i18next";
 import type { MedicalResult, MedicalState, TeamMedicalStatusItem } from "../../api/medical";
-import { MEDICAL_COLORS, MEDICAL_UNSEEN_COLOR, medicalSentence, medicalShortLabel } from "./medicalFormat";
+import { MEDICAL_COLORS, medicalSentence, medicalShortLabel } from "./medicalFormat";
 
 /** The line icon of a state. */
 export const MedicalStateIcon = ({ state, sx }: { state: MedicalState; sx?: SxProps<Theme> }) => {
@@ -62,29 +62,6 @@ export const MedicalDot = ({
           height: size,
           borderRadius: "50%",
           bgcolor: MEDICAL_COLORS[status],
-          boxShadow: (theme) => `0 0 0 2px ${theme.palette.background.paper}`,
-          flexShrink: 0,
-        }}
-      />
-    </Tooltip>
-  );
-};
-
-/** The blue mark of new sport medical data someone else entered, apart from the light. */
-export const MedicalUnseenDot = ({ size = 10 }: { size?: number }) => {
-  const { t } = useTranslation();
-  return (
-    <Tooltip title={t("medical.unseen.tooltip")} placement="right">
-      <Box
-        component="span"
-        role="img"
-        aria-label={t("medical.unseen.tooltip")}
-        sx={{
-          display: "inline-block",
-          width: size,
-          height: size,
-          borderRadius: "50%",
-          bgcolor: MEDICAL_UNSEEN_COLOR,
           boxShadow: (theme) => `0 0 0 2px ${theme.palette.background.paper}`,
           flexShrink: 0,
         }}

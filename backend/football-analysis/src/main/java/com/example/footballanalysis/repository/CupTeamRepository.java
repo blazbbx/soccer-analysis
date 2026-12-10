@@ -9,14 +9,9 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Stream;
 
 @Repository
 public interface CupTeamRepository extends JpaRepository<CupTeam, UUID> {
-
-    Stream<CupTeam> streamByCup_Id(UUID cupId);
-
-    boolean existsByIdAndCup_Id(UUID teamId, UUID cupId);
 
     /** Teams of the cup with the same name, ignoring case and surrounding spaces. */
     @Query("select t from CupTeam t where t.cup.id = :cupId and lower(trim(t.name)) = lower(trim(:name))")

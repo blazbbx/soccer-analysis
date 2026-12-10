@@ -13,7 +13,6 @@ import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.requests.CreateChildLoginRequest;
 import com.example.footballanalysis.model.requests.RegisterUserRequest;
 import com.example.footballanalysis.model.responses.UserResponse;
-import com.example.footballanalysis.service.PlayerParentService;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import com.example.footballanalysis.repository.TeamInviteRepository;
 import com.example.footballanalysis.repository.TeamMembershipQuery;
@@ -32,7 +31,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -48,9 +46,6 @@ class UserRegistrationServiceTest {
 
     @Mock
     private TeamInviteRepository teamInviteRepository;
-
-    @Mock
-    private TeamService teamService;
 
     @Mock
     private KeycloakUserAdminService keycloakUserAdminService;
@@ -86,7 +81,6 @@ class UserRegistrationServiceTest {
         return new UserRegistrationService(
                 userRepository,
                 teamInviteRepository,
-                teamService,
                 keycloakUserAdminService,
                 auditEventService,
                 playerProfileRepository,
@@ -149,7 +143,7 @@ class UserRegistrationServiceTest {
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(teamInviteRepository.save(any(TeamInvite.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        UserResponse response = createService().registerWithInvite(request);
+        createService().registerWithInvite(request);
 
         assertThat(invite.getUsedCount()).isEqualTo(1);
         assertThat(invite.claimPendingRegistration(userId)).isTrue();
@@ -304,9 +298,6 @@ class UserRegistrationServiceTest {
 
         verify(keycloakUserAdminService).deleteUser("kc-admin-id");
         verify(userRepository, never()).save(any());
-        verify(teamService, never()).addPlayerToTeam(any(), any(), any(), anyBoolean());
-        verify(teamService, never()).addCoachToTeam(any(), any(), any(), anyBoolean());
-        verify(teamService, never()).addFanToTeam(any(), any(), any(), anyBoolean());
     }
 
     @Test
@@ -325,7 +316,6 @@ class UserRegistrationServiceTest {
                 .hasMessageContaining("DB failed");
 
         verify(keycloakUserAdminService).deleteUser(keycloakId);
-        verify(teamService, never()).addPlayerToTeam(any(), any(), any(), anyBoolean());
         verify(teamInviteRepository, never()).save(any());
     }
 
@@ -370,7 +360,6 @@ class UserRegistrationServiceTest {
 
         verify(keycloakUserAdminService, never()).deleteUser(any());
         verify(userRepository, never()).save(any());
-        verify(teamService, never()).addPlayerToTeam(any(), any(), any(), anyBoolean());
     }
 
     @Test

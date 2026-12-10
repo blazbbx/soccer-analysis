@@ -52,7 +52,7 @@ class ExtraHatServiceTest {
 
     @Test
     void clubAdminInviteAllowsAnyExistingAccount() {
-        for (var user : java.util.List.of(TestHats.user(UserRole.COACH), TestHats.user(UserRole.FAN), TestHats.user(UserRole.PLAYER), TestHats.user(UserRole.PARENT))) {
+        for (var user : List.of(TestHats.user(UserRole.COACH), TestHats.user(UserRole.FAN), TestHats.user(UserRole.PLAYER), TestHats.user(UserRole.PARENT))) {
             user.setId(UUID.randomUUID());
             extraHatService.requireKindAllowed(user, InviteKind.CLUB_ADMIN);
         }

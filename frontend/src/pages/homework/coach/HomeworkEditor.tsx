@@ -131,11 +131,12 @@ export const HomeworkEditor = () => {
     description: description || null,
     dueAt: fromLocalInput(dueAt),
     allowLate,
-    items: blocks.map((block) => toItemBody(block, blocks)),
+    // A published homework's blocks cannot change, so only a draft sends them.
+    items: isDraft ? blocks.map((block) => toItemBody(block, blocks)) : null,
     entireRoster,
     playerProfileIds: entireRoster ? [] : recipients,
     expectedUpdatedAt: updatedAt,
-  }), [title, description, dueAt, allowLate, blocks, entireRoster, recipients, updatedAt]);
+  }), [title, description, dueAt, allowLate, blocks, isDraft, entireRoster, recipients, updatedAt]);
 
   const saveRequest = () => (stored
     ? updateHomework(stored.teamId, stored.id, body)
@@ -269,7 +270,14 @@ export const HomeworkEditor = () => {
               label={t("homework.editor.allow-late")}
             />
           </Stack>
-          <BlockList blocks={blocks} teamId={teamId} onChange={setBlocks} />
+          {isDraft ? (
+            <BlockList blocks={blocks} teamId={teamId} onChange={setBlocks} />
+          ) : (
+            <>
+              <Alert severity="info">{t("homework.editor.blocks-locked")}</Alert>
+              {blocks.map((block, index) => <HomeworkBlockView key={block.key} item={previewItem(block, index)} />)}
+            </>
+          )}
         </Stack>
       )}
       {step === "recipients" && teamId && (

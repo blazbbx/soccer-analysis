@@ -1,15 +1,12 @@
 package com.example.footballanalysis;
 
-import com.example.footballanalysis.model.db.MedicalAdminAccess;
 import com.example.footballanalysis.repository.AuditEventRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -22,7 +19,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,9 +49,6 @@ class FlywayMedicalCertificatesMigrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
-
-    @Autowired
-    private MedicalAdminAccessRepository adminAccessRepository;
 
     @Autowired
     private AuditEventRepository auditEventRepository;
@@ -122,53 +115,76 @@ class FlywayMedicalCertificatesMigrationTest {
     }
 
     @Test
-    void v5AddsTheAdminAccessTableAndTheLastRequiringClubs() {
-        assertThat(indexDefinition("ix_medical_admin_accesses_club_ids")).contains("gin");
-        assertThat(indexDefinition("ix_medical_admin_accesses_created")).isNotNull();
-        assertThat(columnExists("player_profiles", "medical_last_required_club_ids")).isTrue();
-        UUID profileId = insertProfile();
-        assertThat(jdbc.queryForObject("select cardinality(medical_last_required_club_ids) from player_profiles where id = ?",
-                Integer.class, profileId)).isZero();
-
-        for (String action : new String[]{"READ", "WITHDRAWN"}) {
-            insertAdminAccess(profileId, action);
+    void v24DropsTheBreakGlassLogTheClubBindingAndTheSeenRowsAndAllowsTheWrongDateRejection() {
+        assertThat(tableExists("medical_admin_accesses")).isFalse();
+        assertThat(tableExists("medical_parent_seen")).isFalse();
+        assertThat(columnExists("player_profiles", "medical_last_required_club_ids")).isFalse();
+        assertThat(columnExists("medical_certificates", "club_ids")).isFalse();
+        assertThat(tableExists("medical_club_acceptances")).isTrue();
+        // The date correction is gone with its columns; the corrected date stays in valid_until.
+        for (String column : new String[]{"date_corrected_at", "date_corrected_by_user_id", "date_corrected_by_role",
+                "original_valid_until"}) {
+            assertThat(columnExists("medical_certificates", column)).as(column).isFalse();
         }
-        assertThatThrownBy(() -> insertAdminAccess(profileId, "DELETED")).isInstanceOf(DataIntegrityViolationException.class);
-        // V11: the platform admin no longer opens files.
-        assertThatThrownBy(() -> insertAdminAccess(profileId, "FILE_OPENED")).isInstanceOf(DataIntegrityViolationException.class);
+
+        UUID profileId = insertProfile();
+        for (String reason : new String[]{"WRONG_DATE", "RESULT_MISMATCH"}) {
+            insertRejected(profileId, reason);
+        }
+        assertThatThrownBy(() -> insertRejected(profileId, "UNVERIFIABLE")).isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
-    void anAdminAccessRowOutlivesTheProfileAndItsCertificate() {
-        UUID profileId = insertProfile();
-        UUID certificateId = insertCertificate(profileId, "PARENT", true, false);
-        UUID accessId = insertAdminAccess(profileId, "READ");
-        jdbc.update("update medical_admin_accesses set certificate_id = ? where id = ?", certificateId, accessId);
+    void v24TurnsTheClubsThatSawTheCurrentCertificateIntoAcceptances() {
+        // A schema of its own, migrated up to V23, filled, then migrated to the end.
+        String schema = "pre_v24";
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas(schema).target("23").load().migrate();
+        UUID kek = UUID.randomUUID();
+        UUID piros = UUID.randomUUID();
+        jdbc.update("insert into " + schema + ".clubs (id, name, created_at, medical_notice_version) values (?, 'Kek FC', now(), 3), (?, 'Piros SE', now(), 1)",
+                kek, piros);
+        UUID anna = UUID.randomUUID();
+        UUID bela = UUID.randomUUID();
+        jdbc.update("insert into " + schema + ".player_profiles (id, first_name, last_name, created_at) values (?, 'Anna', 'K', now()), (?, 'Bela', 'N', now())",
+                anna, bela);
+        String insert = """
+                insert into %s.medical_certificates (id, player_profile_id, valid_until, submitted_by_role, acknowledged_at,
+                    acknowledgement_version, created_at, evidence, result, completed_at, superseded_at, club_ids)
+                values (?, ?, date '2027-05-03', 'PARENT', now(), 'sport-medical-v2-date', now(), 'DATE_ONLY', 'VERSENYEZHET', now(),
+                    case when ? then now() end, ?::uuid[])
+                """.formatted(schema);
+        // Anna's current row was meant for both clubs; Béla's only old row for Kék FC.
+        UUID annasRow = UUID.randomUUID();
+        jdbc.update(insert, annasRow, anna, false, "{" + kek + "," + piros + "}");
+        // Anna's submission showed Kék FC's notice version 2, which the club replaced since; Piros SE's audit row is gone.
+        jdbc.update("insert into " + schema + ".audit_events (id, created_at, details, event_type, target_id, target_type) "
+                        + "values (?, now(), ?, 'MEDICAL_CERTIFICATE_SUBMITTED', ?, 'MEDICAL_CERTIFICATE')",
+                UUID.randomUUID(), "profileId=" + anna + ",evidence=DATE_ONLY,notices=" + kek + ":2", annasRow.toString());
+        jdbc.update(insert, UUID.randomUUID(), bela, true, "{" + kek + "}");
 
-        jdbc.update("delete from player_profiles where id = ?", profileId);
+        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas(schema).load().migrate();
 
-        assertThat(jdbc.queryForObject("select player_name from medical_admin_accesses where id = ?", String.class, accessId))
-                .isEqualTo("B A");
-        assertThat(jdbc.queryForObject("select certificate_id from medical_admin_accesses where id = ?", UUID.class, accessId))
-                .isNull();
+        assertThat(jdbc.queryForList("select club_id from " + schema + ".medical_club_acceptances where player_profile_id = ?", UUID.class, anna))
+                .containsExactlyInAnyOrder(kek, piros);
+        // The version the family was shown, not the club's version at migration time; unknown without the audit row.
+        assertThat(jdbc.queryForObject("select notice_version from " + schema + ".medical_club_acceptances where player_profile_id = ? and club_id = ?",
+                Integer.class, anna, kek)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select notice_version from " + schema + ".medical_club_acceptances where player_profile_id = ? and club_id = ?",
+                Integer.class, anna, piros)).isNull();
+        assertThat(jdbc.queryForObject("select count(*) from " + schema + ".medical_club_acceptances where player_profile_id = ?", Integer.class, bela))
+                .isZero();
     }
 
-    @Test
-    void theClubListFindsOnlyItsOwnRowsAndTheParentGetsTheRowsWithoutAClub() {
-        UUID profileId = insertProfile();
-        UUID mine = insertAdminAccess(profileId, "READ");
-        insertAdminAccess(profileId, "WITHDRAWN");
-        UUID clubId = jdbc.queryForObject("select club_ids[1] from medical_admin_accesses where id = ?", UUID.class, mine);
-        UUID orphan = insertAdminAccess(profileId, "READ");
-        jdbc.update("update medical_admin_accesses set club_ids = '{}' where id = ?", orphan);
-
-        var page = adminAccessRepository.findByClubId(clubId, PageRequest.of(0, 20));
-        assertThat(page.getTotalElements()).isEqualTo(1);
-        assertThat(page.getContent().get(0).getId()).isEqualTo(mine);
-        assertThat(page.getContent().get(0).getClubIds()).containsExactly(clubId);
-        assertThat(adminAccessRepository.findWithoutClubByProfileId(profileId))
-                .extracting(MedicalAdminAccess::getId)
-                .containsExactly(orphan);
+    private void insertRejected(UUID profileId, String reason) {
+        jdbc.update("""
+                insert into medical_certificates (id, player_profile_id, valid_until, submitted_by_role, acknowledged_at,
+                    acknowledgement_version, created_at, evidence, result, completed_at, withdrawn_at,
+                    rejected_at, rejected_by_role, rejection_reason)
+                values (?, ?, date '2027-05-03', 'PARENT', now(), 'sport-medical-v2-date', now(), 'DATE_ONLY', 'VERSENYEZHET',
+                    now(), now(), now(), 'CLUB_ADMIN', ?)
+                """, UUID.randomUUID(), profileId, reason);
     }
 
     @Test
@@ -267,61 +283,6 @@ class FlywayMedicalCertificatesMigrationTest {
     }
 
     @Test
-    void v23GivesTheExistingRowsTheClubsThatRequireTheChildNow() {
-        // A schema of its own, migrated up to V22, filled, then migrated to the end.
-        String schema = "pre_v23";
-        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .schemas(schema).target("22").load().migrate();
-        UUID on = UUID.randomUUID();
-        UUID inheritsOn = UUID.randomUUID();
-        UUID off = UUID.randomUUID();
-        jdbc.update("insert into " + schema + ".clubs (id, name, created_at, medical_mode) values (?, 'On FC', now(), 'OFF'),"
-                + " (?, 'Inherit FC', now(), 'ON'), (?, 'Off FC', now(), 'OFF')", on, inheritsOn, off);
-        UUID onTeam = insertTeam(schema, on, "ON");
-        UUID inheritTeam = insertTeam(schema, inheritsOn, "INHERIT");
-        UUID offTeam = insertTeam(schema, off, "INHERIT");
-        UUID anna = UUID.randomUUID();
-        UUID bela = UUID.randomUUID();
-        jdbc.update("insert into " + schema + ".player_profiles (id, first_name, last_name, created_at) values (?, 'Anna', 'K', now()), (?, 'Béla', 'N', now())",
-                anna, bela);
-        for (UUID team : List.of(onTeam, inheritTeam, offTeam)) {
-            jdbc.update("insert into " + schema + ".team_roster (player_profile_id, team_id) values (?, ?)", anna, team);
-        }
-        jdbc.update("insert into " + schema + ".team_roster (player_profile_id, team_id) values (?, ?)", bela, offTeam);
-        UUID annasRow = insertV22(schema, anna);
-        UUID belasRow = insertV22(schema, bela);
-
-        Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
-                .schemas(schema).load().migrate();
-
-        assertThat(clubIds(schema, annasRow)).containsExactlyInAnyOrder(on, inheritsOn);
-        assertThat(clubIds(schema, belasRow)).isEmpty();
-        assertThat(jdbc.queryForObject("select column_default from information_schema.columns where table_schema = ?"
-                + " and table_name = 'medical_certificates' and column_name = 'club_ids'", String.class, schema)).contains("{}");
-    }
-
-    private UUID insertTeam(String schema, UUID clubId, String mode) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("insert into " + schema + ".teams (id, name, club_id, medical_mode) values (?, ?, ?, ?)", id, "U12 " + id, clubId, mode);
-        return id;
-    }
-
-    private UUID insertV22(String schema, UUID profileId) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                insert into %s.medical_certificates (id, player_profile_id, valid_until, submitted_by_role, acknowledged_at,
-                    acknowledgement_version, created_at, evidence, result, completed_at)
-                values (?, ?, date '2027-05-03', 'PARENT', now(), 'sport-medical-v2-date', now(), 'DATE_ONLY', 'VERSENYEZHET', now())
-                """.formatted(schema), id, profileId);
-        return id;
-    }
-
-    private List<UUID> clubIds(String schema, UUID certificateId) {
-        return jdbc.queryForObject("select club_ids from " + schema + ".medical_certificates where id = ?",
-                (rs, row) -> List.of((UUID[]) rs.getArray(1).getArray()), certificateId);
-    }
-
-    @Test
     void v7DateOnlyRowsNeedNoFileButNewRowsNeedAResultWithTheRightDate() {
         assertThat(columnDefault("teams", "medical_evidence")).contains("INHERIT");
         assertThat(columnDefault("clubs", "medical_evidence")).contains("DATE_ONLY");
@@ -368,30 +329,8 @@ class FlywayMedicalCertificatesMigrationTest {
     }
 
     @Test
-    void v9TheSeenRowBelongsToOneParentAndOneChildAndGoesWithEitherOrTheCertificate() {
+    void v9LetsAnAdultPlayerHideTheDataFromTheParentsByDefault() {
         assertThat(columnDefault("player_profiles", "medical_parent_access_allowed")).isEqualTo("false");
-        UUID profileId = insertProfile();
-        UUID certificateId = insertCertificate(profileId, "PARENT", true, false);
-        UUID parentId = UUID.randomUUID();
-        UUID otherParentId = UUID.randomUUID();
-        for (UUID id : List.of(parentId, otherParentId)) {
-            jdbc.update("insert into users (id, email, first_name, last_name, created_at) values (?, ?, 'P', 'Q', now())",
-                    id, id + "@test.com");
-        }
-        String insert = "insert into medical_parent_seen (player_profile_id, parent_user_id, certificate_id, seen_at) values (?, ?, ?, now())";
-        jdbc.update(insert, profileId, parentId, certificateId);
-        jdbc.update(insert, profileId, otherParentId, certificateId);
-        assertThatThrownBy(() -> jdbc.update(insert, profileId, parentId, certificateId)).isInstanceOf(DataIntegrityViolationException.class);
-
-        jdbc.update("delete from users where id = ?", otherParentId);
-        assertThat(jdbc.queryForObject("select count(*) from medical_parent_seen where player_profile_id = ?", Integer.class, profileId)).isEqualTo(1);
-        jdbc.update("delete from medical_certificates where id = ?", certificateId);
-        assertThat(jdbc.queryForObject("select count(*) from medical_parent_seen where player_profile_id = ?", Integer.class, profileId)).isZero();
-
-        UUID again = insertCertificate(profileId, "PARENT", true, false);
-        jdbc.update(insert, profileId, parentId, again);
-        jdbc.update("delete from player_profiles where id = ?", profileId);
-        assertThat(jdbc.queryForObject("select count(*) from medical_parent_seen where parent_user_id = ?", Integer.class, parentId)).isZero();
     }
 
     @Test
@@ -403,20 +342,12 @@ class FlywayMedicalCertificatesMigrationTest {
         UUID oldOther = insertAudit("PLAYER_RIDE_RIGHT_SET", now.minusYears(4));
         // The underscore is escaped: MEDICALX does not match MEDICAL_.
         UUID oldLookalike = insertAudit("MEDICALXSETTINGS", now.minusYears(4));
-        UUID profileId = insertProfile();
-        UUID oldAccess = insertAdminAccess(profileId, "READ");
-        jdbc.update("update medical_admin_accesses set created_at = now() - interval '4 years' where id = ?", oldAccess);
-        UUID newAccess = insertAdminAccess(profileId, "READ");
 
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         int audit = transaction.execute(status -> auditEventRepository.deleteMedicalBefore(now.minusYears(3)));
-        int accesses = transaction.execute(status -> adminAccessRepository.deleteCreatedBefore(java.time.Instant.now().minus(java.time.Duration.ofDays(3 * 365))));
 
         assertThat(audit).isEqualTo(1);
-        assertThat(accesses).isEqualTo(1);
         assertThat(jdbc.queryForList("select id from audit_events", UUID.class)).containsExactlyInAnyOrder(newMedical, oldOther, oldLookalike);
-        assertThat(jdbc.queryForList("select id from medical_admin_accesses where player_profile_id = ?", UUID.class, profileId))
-                .containsExactly(newAccess);
         assertThat(oldMedical).isNotNull();
     }
 
@@ -432,15 +363,6 @@ class FlywayMedicalCertificatesMigrationTest {
                     acknowledged_at, acknowledgement_version, created_at, evidence, result, superseded_at, completed_at)
                 values (?, ?, %s, ?, 'PARENT', now(), 'sport-medical-v2-date', now(), ?, ?, case when ? then now() end, now())
                 """.formatted(validUntil), UUID.randomUUID(), profileId, contentType, evidence, result, superseded);
-    }
-
-    private UUID insertAdminAccess(UUID profileId, String action) {
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                insert into medical_admin_accesses (id, player_profile_id, player_name, club_ids, action, reason, created_at)
-                values (?, ?, 'B A', array[?]::uuid[], ?, 'The club asked for a check.', now())
-                """, id, profileId, UUID.randomUUID(), action);
-        return id;
     }
 
     private UUID insertProfile() {
@@ -463,6 +385,13 @@ class FlywayMedicalCertificatesMigrationTest {
     private String indexDefinition(String name) {
         return jdbc.query("select indexdef from pg_indexes where schemaname = 'public' and indexname = ?",
                 rs -> rs.next() ? rs.getString(1) : null, name);
+    }
+
+    private boolean tableExists(String table) {
+        Integer count = jdbc.queryForObject(
+                "select count(*) from information_schema.tables where table_schema = 'public' and table_name = ?",
+                Integer.class, table);
+        return count != null && count > 0;
     }
 
     private boolean columnExists(String table, String column) {

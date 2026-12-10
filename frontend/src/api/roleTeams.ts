@@ -37,7 +37,7 @@ export const useTeamCatalog = (
   return useQuery({
     queryKey: [...TEAM_CATALOG_KEY, apiRole, q, page ?? null, size ?? null],
     queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ role: apiRole });
+      const params = new URLSearchParams({ view: apiRole });
       if (q) params.set("q", q);
       if (page != null) params.set("page", String(page));
       if (size != null) params.set("size", String(size));

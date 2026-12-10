@@ -1,7 +1,6 @@
 package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.model.db.user.User;
-import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.repository.UserRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +21,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 

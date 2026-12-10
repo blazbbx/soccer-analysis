@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  getClipById,
   useCompleteCompositionUpload,
   useCreateClipWithUploadLinks,
   useDeleteClip,
 } from '../api/generated/clip-controller/clip-controller';
 import { getGetClipsQueryKey } from '../api/generated/match-controller/match-controller';
-import type { ClipCompositionUploadResponse, ClipResponse, ClipSyncEvent } from '../api/generated/model';
+import type { ClipCompositionUploadResponse, ClipSyncEvent } from '../api/generated/model';
 
 interface UploadClipParams {
   overlayBlob: Blob;
@@ -95,11 +94,6 @@ export function useClipUpload() {
   };
 
   return { uploadClip, isUploading, error };
-}
-
-export async function getClip(id: string): Promise<ClipResponse> {
-  const result = await getClipById(id);
-  return result as unknown as ClipResponse;
 }
 
 export function useClipDelete(matchId: string) {

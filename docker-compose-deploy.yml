@@ -355,15 +355,27 @@ services:
       # Event and chat times are local (Europe/Budapest); keep the JVM, JDBC and app clock on the same zone.
       TZ: Europe/Budapest
       APP_TIME_ZONE: Europe/Budapest
-      JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Budapest
+      # The heap is 75% of the container's memory, not the JVM default 25%. Every open team chat (SSE) holds about
+      # 120 KB of heap for as long as it is open, so the default would run out at a few thousand open chats
+      # (backend/football-analysis/docs/funkciok/lekerdezesek/terheleses-meres.md).
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Budapest -XX:MaxRAMPercentage=75
       # New medical files need an https MINIO_PUBLIC_ENDPOINT (the proxy gives it) and a non-dev secret.
       MEDICAL_STRICT_STORAGE: ${MEDICAL_STRICT_STORAGE:-true}
+      # Open team chats (SSE) at most on the server, 0: derived from the heap (half of it, 120 KB a chat). And per user,
+      # 0: no per-user limit. Leave both empty for the defaults (application.yml, app.chat).
+      CHAT_MAX_OPEN_CONNECTIONS: ${CHAT_MAX_OPEN_CONNECTIONS:-0}
+      CHAT_MAX_OPEN_PER_USER: ${CHAT_MAX_OPEN_PER_USER:-5}
+      # Tomcat's open connections at most. The chat limit takes at most 85% of it, so above about 1.6 GB of heap this
+      # is the lower bound. Raise it together with BACKEND_MEMORY_LIMIT for more chats.
+      SERVER_TOMCAT_MAX_CONNECTIONS: ${SERVER_TOMCAT_MAX_CONNECTIONS:-8192}
       # Empty until the approved data processing agreement and notice template exist (docs/sportorvosi-jogszeruseg.md, J4, J5).
       MEDICAL_DPA_VERSION: ${MEDICAL_DPA_VERSION:-}
       MEDICAL_DPA_DOCUMENT_URL: ${MEDICAL_DPA_DOCUMENT_URL:-}
       MEDICAL_NOTICE_TEMPLATE_URL: ${MEDICAL_NOTICE_TEMPLATE_URL:-}
     expose:
       - "8080"
+    # Without a limit the 75% above would be 75% of the whole server, next to the database and the workers.
+    mem_limit: ${BACKEND_MEMORY_LIMIT:-2g}
     depends_on:
       postgres:
         condition: service_healthy

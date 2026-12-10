@@ -4,3 +4,7 @@
 
 # Local Claude Code skills and settings.
 /.claude/
+
+# Authz test credentials.
+/tools/authz-test/accounts.local.json
+/tools/

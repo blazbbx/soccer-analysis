@@ -11,7 +11,7 @@ export type MedicalState =
   | "SUSPENDED"
   | "NOT_FIT";
 export type MedicalResult = "VERSENYEZHET" | "ALKALMAS" | "NEM_ALKALMAS" | "IDEIGLENESEN_ELTILTVA" | "VEGLEGESEN_ELTILTVA";
-export type MedicalRejectionReason = "ILLEGIBLE" | "NOT_REDACTED" | "WRONG_PERSON" | "RESULT_MISMATCH" | "OTHER";
+export type MedicalRejectionReason = "ILLEGIBLE" | "NOT_REDACTED" | "WRONG_PERSON" | "RESULT_MISMATCH" | "WRONG_DATE" | "OTHER";
 export type MedicalMode = "INHERIT" | "ON" | "OFF";
 export type MedicalEvidence = "INHERIT" | "DATE_ONLY" | "REDACTED_FILE";
 export type MedicalSubmitterRole = "PARENT" | "CLUB_ADMIN" | "ADMIN" | "PLAYER" | "COACH";
@@ -46,35 +46,11 @@ export interface MedicalHistoryItem {
   verifiedAt?: string;
 }
 
-export interface MedicalAdminAccessItem {
-  id?: string;
-  createdAt: string;
-  adminFirstName?: string;
-  adminLastName?: string;
-  playerName?: string;
-  action: "READ" | "WITHDRAWN";
-  reason: string;
-}
-
 export interface MedicalNoticeItem {
   clubId: string;
   clubName?: string;
   legalBasis?: string;
   noticeKind?: "URL" | "FILE";
-}
-
-/** A club that sees the current certificate. */
-export interface MedicalClubItem {
-  clubId: string;
-  clubName?: string;
-}
-
-/**
- * A requiring, ready club that does not see the current certificate yet. `needsFile`: it asks for the redacted copy
- * and this certificate has none, so only a new submission with the file reaches it.
- */
-export interface MedicalShareableClubItem extends MedicalNoticeItem {
-  needsFile: boolean;
 }
 
 /**
@@ -99,7 +75,6 @@ export interface MedicalStatus {
   canUploadMedical?: boolean;
   /** Only on the player's own `/me/medical`: the profile the upload and file endpoints take. */
   profileId?: string;
-  adminAccesses?: MedicalAdminAccessItem[];
   notices?: MedicalNoticeItem[];
   fileRequired?: boolean;
   fileRequestedNext?: boolean;
@@ -110,23 +85,30 @@ export interface MedicalStatus {
   verifiedByRole?: MedicalSubmitterRole;
   verificationMethod?: MedicalVerificationMethod;
   coachFileAccess?: boolean;
-  /** Only to a parent: someone else submitted the current row, or a break-glass access is new. */
-  unseen?: boolean;
   adult?: boolean;
   parentAccessAllowed?: boolean;
   /** Only while there is no newer row: why a verifier rejected the last one. */
   rejectionReason?: MedicalRejectionReason;
   rejectedAt?: string;
   rejectedByRole?: MedicalSubmitterRole;
-  dateCorrectedAt?: string;
-  dateCorrectedByRole?: MedicalSubmitterRole;
-  originalValidUntil?: string;
-  /** Only to the parent and the child's own account: the clubs that see the current row. */
-  sharedWith?: MedicalClubItem[];
-  /** Only to those who may share: requiring, ready clubs that do not see the current row yet. */
-  shareableClubs?: MedicalShareableClubItem[];
-  /** A new certificate can be submitted now: a club it would go to is ready (for a club admin or coach, its own club). */
+  /**
+   * Only to the parent and the child's own account: the clubs that see the certificate now (requiring and ready), each
+   * with its law and notice, so the family learns about a club that started to see it later.
+   */
+  seenBy?: MedicalNoticeItem[];
+  /** Only to the parent and the child's own account: requiring, ready clubs whose notice the family has not accepted yet. */
+  clubsAwaitingAcceptance?: MedicalNoticeItem[];
+  /** Only to a club admin or a coach: the family has not accepted its club yet, so it sees no certificate. */
+  acceptancePending?: boolean;
+  /**
+   * Only to a club admin or a coach: its own entry goes through now. False while the family has not accepted its club
+   * and the child already has a certificate (the server would answer 409 club_not_accepted).
+   */
+  entryAllowed?: boolean;
+  /** A new certificate can be submitted now: a requiring club is ready. */
   submissionOpen?: boolean;
+  /** Only to a coach who sees an unverified certificate: how its verification goes (from the file only if there is one). */
+  verifyMethod?: MedicalVerificationMethod;
 }
 
 export interface TeamMedicalStatusItem {
@@ -218,6 +200,11 @@ export interface ClubMedicalStatusItem {
   certificateId?: string;
   hasFile?: boolean;
   fileRequired: boolean;
+  /**
+   * The club's own entry goes through now. False while the club cannot collect, or while the family has not accepted
+   * the club and the child already has a certificate (the server would answer 409 club_not_accepted).
+   */
+  entryAllowed: boolean;
 }
 
 export interface MedicalTeamRef {
@@ -234,31 +221,6 @@ export interface ClubMedicalStatus {
   page: { items: ClubMedicalStatusItem[]; page: number; size: number; total: number; totalPages: number };
 }
 
-export interface MedicalAdminAccessPage {
-  items: MedicalAdminAccessItem[];
-  page: number;
-  size: number;
-  total: number;
-  totalPages: number;
-}
-
-/** Technical facts only: no result, no validity, no file. */
-export interface MedicalAdminAccessResponse {
-  required: boolean;
-  fileRequired: boolean;
-  certificateId?: string;
-  hasFile: boolean;
-  evidence?: string;
-  contentType?: string;
-  sizeBytes?: number;
-  submittedAt?: string;
-  verified: boolean;
-  historyCount: number;
-  pendingCount: number;
-  notRequiredSince?: string;
-  fileNotRequiredSince?: string;
-}
-
 interface MedicalUpload {
   certificateId: string;
   uploadUrl?: string;
@@ -271,18 +233,30 @@ const json = (body: unknown) => ({
   body: JSON.stringify(body),
 });
 
-export const medicalQueryKey = (profileId: string) => ["medical", profileId] as const;
+let activeView: string | undefined;
+
+/**
+ * The sidebar's hat, kept in step by the ViewProvider. A child's sport medical calls send it, so a user who is a coach
+ * in one club and a club admin in another is answered in the hat it chose, not the one the server would pick.
+ */
+export const setMedicalView = (view: string | null) => {
+  activeView = view ? view.toUpperCase() : undefined;
+};
+
+const inView = () => (activeView ? { params: { view: activeView } } : {});
+
+/** With the hat: one child reads differently as coach and as club admin. */
+export const medicalQueryKey = (profileId: string) => ["medical", profileId, activeView ?? ""] as const;
 export const myMedicalQueryKey = ["medical", "me"] as const;
 export const teamMedicalQueryKey = (teamId: string) => ["medical", "team", teamId] as const;
 export const clubMedicalQueryKey = (clubId: string) => ["medical", "club", clubId] as const;
 export const clubMedicalTeamsQueryKey = (clubId: string) => ["medical", "club", clubId, "teams"] as const;
 export const clubMedicalStatusQueryKey = (clubId: string, filter: ClubMedicalFilter | null, teamId: string | null, page: number) =>
   ["medical", "club", clubId, "status", filter, teamId, page] as const;
-export const clubMedicalAccessesQueryKey = (clubId: string, page: number) => ["medical", "club", clubId, "accesses", page] as const;
 export const clubMedicalAgreementsQueryKey = (clubId: string) => ["medical", "club", clubId, "agreements"] as const;
 
 export const getMedicalStatus = (profileId: string) =>
-  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical`, { method: "GET" });
+  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical`, { method: "GET", ...inView() });
 
 export const getMyMedicalStatus = () =>
   customInstance<MedicalStatus>("/api/me/medical", { method: "GET" });
@@ -345,77 +319,50 @@ export const getClubMedicalStatus = (clubId: string, filter: ClubMedicalFilter |
   return customInstance<ClubMedicalStatus>(`/api/clubs/${clubId}/medical-status?${params.toString()}`, { method: "GET" });
 };
 
-export const getClubMedicalAdminAccesses = (clubId: string, page: number, size: number) =>
-  customInstance<MedicalAdminAccessPage>(`/api/clubs/${clubId}/medical-admin-accesses?page=${page}&size=${size}`, {
-    method: "GET",
-  });
-
 export const setMedicalUploadRight = (profileId: string, allowed: boolean) =>
   customInstance<{ allowed: boolean }>(`/api/player-profiles/${profileId}/medical-upload-right`, {
     method: "PUT",
     ...json({ allowed }),
+    ...inView(),
   });
 
 export const setMedicalParentAccess = (allowed: boolean) =>
   customInstance<{ allowed: boolean }>("/api/me/medical/parent-access", { method: "PUT", ...json({ allowed }) });
 
-export const markMedicalSeen = (profileId: string, certificateId: string) =>
-  customInstance<void>(`/api/player-profiles/${profileId}/medical/seen`, { method: "POST", ...json({ certificateId }) });
-
 export const verifyMedical = (
   profileId: string,
   body: { result: MedicalResult; validUntil?: string; method: MedicalVerificationMethod },
 ) =>
-  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/verification`, { method: "POST", ...json(body) });
+  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/verification`, { method: "POST", ...json(body), ...inView() });
 
 export const rejectMedical = (
   profileId: string,
   body: { result?: MedicalResult; validUntil?: string; method: MedicalVerificationMethod; reason: MedicalRejectionReason },
 ) =>
-  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/rejection`, { method: "POST", ...json(body) });
-
-export const correctMedicalDate = (
-  profileId: string,
-  body: { result: MedicalResult; validUntil?: string; method: MedicalVerificationMethod; correctedValidUntil: string },
-) =>
-  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/date-correction`, { method: "POST", ...json(body) });
-
-export const unverifyMedical = (profileId: string) =>
-  customInstance<void>(`/api/player-profiles/${profileId}/medical/verification`, { method: "DELETE" });
+  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/rejection`, { method: "POST", ...json(body), ...inView() });
 
 export const submitMedicalInPerson = (profileId: string, body: { result: MedicalResult; validUntil?: string }) =>
   customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/in-person`, {
     method: "POST",
     ...json({ ...body, seenOriginal: true }),
-  });
-
-export const medicalAdminAccess = (profileId: string, reason: string) =>
-  customInstance<MedicalAdminAccessResponse>(`/api/player-profiles/${profileId}/medical/admin-access`, {
-    method: "POST",
-    ...json({ reason }),
-  });
-
-export const medicalAdminWithdrawal = (profileId: string, certificateId: string, reason: string) =>
-  customInstance<void>(`/api/player-profiles/${profileId}/medical/admin-withdrawal`, {
-    method: "POST",
-    ...json({ certificateId, reason }),
+    ...inView(),
   });
 
 export const openMedicalFile = (profileId: string, certificateId: string) =>
   customInstance<{ url: string; expiresInSeconds: number }>(
     `/api/player-profiles/${profileId}/medical-certificates/${certificateId}/file`,
-    { method: "GET" },
+    { method: "GET", ...inView() },
   );
 
-/** The parent or the adult player gives the current certificate to one more club, after accepting its notice. */
-export const shareMedicalCertificate = (profileId: string, certificateId: string, clubId: string) =>
-  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical-certificates/${certificateId}/share`, {
+/** The family accepts one more club's notice; from then on that club sees the child's certificate. */
+export const acceptMedicalClub = (profileId: string, clubId: string) =>
+  customInstance<MedicalStatus>(`/api/player-profiles/${profileId}/medical/club-acceptances`, {
     method: "POST",
     ...json({ clubId, acknowledged: true }),
   });
 
 export const withdrawMedicalCertificate = (profileId: string, certificateId: string) =>
-  customInstance<void>(`/api/player-profiles/${profileId}/medical-certificates/${certificateId}`, { method: "DELETE" });
+  customInstance<void>(`/api/player-profiles/${profileId}/medical-certificates/${certificateId}`, { method: "DELETE", ...inView() });
 
 /** Pauses before each new try of the last step while the file storage answers 503. */
 const COMPLETE_RETRY_DELAYS_MS = [1000, 3000];
@@ -440,13 +387,14 @@ export const submitMedicalCertificate = async (profileId: string, submission: Me
     ...json(file
       ? { result, validUntil, acknowledged: true, contentType: file.type, sizeBytes: file.size, redactionConfirmed: true }
       : { result, validUntil, acknowledged: true }),
+    ...inView(),
   });
   if (started.completed || !file || !started.uploadUrl) return undefined;
   await axios.put(started.uploadUrl, file, { headers: { "Content-Type": file.type } });
   const complete = () =>
     customInstance<MedicalStatus>(
       `/api/player-profiles/${profileId}/medical-certificates/${started.certificateId}/complete`,
-      { method: "POST" },
+      { method: "POST", ...inView() },
     );
   for (const delay of COMPLETE_RETRY_DELAYS_MS) {
     try {

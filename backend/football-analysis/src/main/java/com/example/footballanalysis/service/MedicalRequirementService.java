@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.HashMap;
@@ -158,24 +157,6 @@ public class MedicalRequirementService {
                 .toList();
     }
 
-    /** Clubs that have an ON team with this profile on the roster. */
-    @Transactional(readOnly = true)
-    public Set<UUID> requiringClubIds(UUID profileId) {
-        Set<UUID> clubIds = new LinkedHashSet<>();
-        for (Team team : requiringTeams(profileId)) {
-            if (team.getClub() != null && team.getClub().getId() != null) {
-                clubIds.add(team.getClub().getId());
-            }
-        }
-        return clubIds;
-    }
-
-    /** The clubs of the profile's ON teams, each once, in roster order. */
-    @Transactional(readOnly = true)
-    public List<Club> requiringClubs(UUID profileId) {
-        return clubsOf(requiringTeams(profileId));
-    }
-
     private static List<Club> clubsOf(List<Team> teams) {
         Map<UUID, Club> clubs = new LinkedHashMap<>();
         for (Team team : teams) {
@@ -187,9 +168,9 @@ public class MedicalRequirementService {
     }
 
     /**
-     * The requiring clubs that are ready ({@link MedicalCompliance#isClubReady}): a new submission goes to these, and
-     * only these see a row (docs/funkciok/sportorvosi/sportorvosi-klubhoz-kotes.md). A club that is not ready still
-     * requires the certificate, so nothing is deleted because of it.
+     * The requiring clubs that are ready ({@link MedicalCompliance#isClubReady}): only these see the child's certificate
+     * and only their notices are shown at a submission (docs/tervek/sportorvosi-egyszerusites.md, D1). A club that is
+     * not ready still requires the certificate, so nothing is deleted because of it.
      */
     @Transactional(readOnly = true)
     public List<Club> readyRequiringClubs(UUID profileId) {
@@ -229,17 +210,6 @@ public class MedicalRequirementService {
                 && team.getClub() != null && clubIds.contains(team.getClub().getId()));
     }
 
-    /** One of the profile's ON teams in this club asks for the redacted copy. */
-    @Transactional(readOnly = true)
-    public boolean asksForFile(UUID profileId, UUID clubId) {
-        return clubId != null && fileRequiredFor(profileId, Set.of(clubId));
-    }
-
-    /** {@link #asksForFile(UUID, UUID)} from teams already loaded with {@link #requiringTeams}. */
-    public boolean asksForFileAmong(List<Team> requiringTeams, UUID clubId) {
-        return clubId != null && fileRequiredAmong(requiringTeams, Set.of(clubId));
-    }
-
     /**
      * Locks the profiles and reloads them, flushing this transaction's own changes first. A requirement check
      * made after this ({@link #requiredProfileIdsNow}) sees every roster or mode change committed before the
@@ -265,36 +235,17 @@ public class MedicalRequirementService {
     }
 
     /**
-     * The requiring clubs of each required profile, read now from plain values. A caller that is about to change
-     * a roster or a switch reads this first and hands it to {@link #recalculate(Collection, Map)}.
-     */
-    @Transactional
-    public Map<UUID, Set<UUID>> requiringClubIdsNow(Collection<UUID> profileIds) {
-        Map<UUID, Set<UUID>> result = new HashMap<>();
-        requiringNow(clean(profileIds)).forEach((profileId, requiring) -> result.put(profileId, requiring.clubIds()));
-        return result;
-    }
-
-    /** {@link #recalculate(Collection, Map)} for a change that cannot end a requirement, such as adding to a roster. */
-    @Transactional
-    public void recalculate(Collection<UUID> profileIds) {
-        recalculate(profileIds, Map.of());
-    }
-
-    /**
      * Refreshes the cleanup values on each profile after a roster or mode change, in the
      * caller's transaction. The profiles are locked first and the requirement is read after the lock.
-     * A required profile has no "not required since", no last requiring clubs, and keeps the longest retention
-     * of its requiring clubs. A profile that just stopped being required keeps the clubs that required it before
-     * the change ({@code requiringClubsBefore}), so a later break-glass access is still shown to them. If it still
-     * has a current row, with or without a file, it also gets now as the start of its 30-day grace and keeps its last
-     * retention. Without a current row there is nothing to withdraw, so the clock stays unset and the nightly cleanup
+     * A required profile has no "not required since" and keeps the longest retention of its requiring clubs. A profile
+     * that just stopped being required and still has a current row, with or without a file, gets now as the start of
+     * its 30-day grace and keeps its last retention. Without a current row there is nothing to withdraw, so the clock stays unset and the nightly cleanup
      * does not pick the profile up.
      * A required profile that no longer needs a file but still has one starts the 30-day file grace
      * ({@code medicalFileNotRequiredSince}); needing a file again, or not being required at all, clears it.
      */
     @Transactional
-    public void recalculate(Collection<UUID> profileIds, Map<UUID, Set<UUID>> requiringClubsBefore) {
+    public void recalculate(Collection<UUID> profileIds) {
         List<UUID> ids = clean(profileIds);
         if (ids.isEmpty()) {
             return;
@@ -319,7 +270,6 @@ public class MedicalRequirementService {
                 }
             });
         }
-        Map<UUID, Set<UUID>> before = requiringClubsBefore == null ? Map.of() : requiringClubsBefore;
         for (PlayerProfile profile : profiles) {
             Requiring now = requiring.get(profile.getId());
             if (now != null) {
@@ -330,17 +280,10 @@ public class MedicalRequirementService {
                     profile.setMedicalFileNotRequiredSince(clock.instant());
                 }
                 now.retention().ifPresent(profile::setMedicalRetentionYears);
-                if (!profile.getMedicalLastRequiredClubIds().isEmpty()) {
-                    profile.setMedicalLastRequiredClubIds(new ArrayList<>());
-                }
                 continue;
             }
             // Not required at all: the current row's own 30-day grace takes the file with it.
             profile.setMedicalFileNotRequiredSince(null);
-            Set<UUID> clubsBefore = before.getOrDefault(profile.getId(), Set.of());
-            if (!clubsBefore.isEmpty()) {
-                profile.setMedicalLastRequiredClubIds(new ArrayList<>(clubsBefore));
-            }
             if (withCurrent.contains(profile.getId())) {
                 profile.setMedicalNotRequiredSince(clock.instant());
             }
@@ -348,32 +291,27 @@ public class MedicalRequirementService {
     }
 
     /**
-     * The longest retention of a required profile's requiring clubs (empty for a team without a club), those clubs,
-     * and whether one of its ON teams asks for the file.
+     * The longest retention of a required profile's requiring clubs (empty for a team without a club), and whether one
+     * of its ON teams asks for the file.
      */
-    private record Requiring(Optional<Integer> retention, Set<UUID> clubIds, boolean fileRequired) {}
+    private record Requiring(Optional<Integer> retention, boolean fileRequired) {}
 
     private Map<UUID, Requiring> requiringNow(List<UUID> ids) {
         if (ids.isEmpty()) {
             return Map.of();
         }
         Map<UUID, Optional<Integer>> retention = new HashMap<>();
-        Map<UUID, Set<UUID>> clubIds = new HashMap<>();
         Set<UUID> fileRequired = new HashSet<>();
         for (Object[] row : teamRosterRepository.findRequiringRetentionByProfileIdIn(ids, MedicalMode.ON, MedicalMode.INHERIT)) {
             UUID profileId = (UUID) row[0];
             retention.merge(profileId, Optional.ofNullable((Integer) row[1]), (left, right) -> left.isEmpty() ? right
                     : right.isEmpty() ? left : Optional.of(Math.max(left.get(), right.get())));
-            Set<UUID> clubs = clubIds.computeIfAbsent(profileId, id -> new LinkedHashSet<>());
-            if (row[2] != null) {
-                clubs.add((UUID) row[2]);
-            }
             if (effectiveEvidence((MedicalEvidence) row[3], (MedicalEvidence) row[4]) == MedicalEvidence.REDACTED_FILE) {
                 fileRequired.add(profileId);
             }
         }
         Map<UUID, Requiring> result = new HashMap<>();
-        retention.forEach((profileId, longest) -> result.put(profileId, new Requiring(longest, clubIds.get(profileId), fileRequired.contains(profileId))));
+        retention.forEach((profileId, longest) -> result.put(profileId, new Requiring(longest, fileRequired.contains(profileId))));
         return result;
     }
 

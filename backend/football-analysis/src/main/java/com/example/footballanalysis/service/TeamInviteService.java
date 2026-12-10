@@ -244,30 +244,6 @@ public class TeamInviteService {
         };
     }
 
-    // Kiválasztja az aktor naplózáshoz használt elsődleges szerepkörét.
-    private UserRole resolveActorRole(Set<String> actorRoles) {
-        if (actorRoles.contains(UserRole.ADMIN.name())) {
-            return UserRole.ADMIN;
-        }
-        if (actorRoles.contains(UserRole.COACH.name())) {
-            return UserRole.COACH;
-        }
-        if (actorRoles.contains(UserRole.PLAYER.name())) {
-            return UserRole.PLAYER;
-        }
-        if (actorRoles.contains(UserRole.PARENT.name())) {
-            return UserRole.PARENT;
-        }
-        if (actorRoles.contains(UserRole.FAN.name())) {
-            return UserRole.FAN;
-        }
-        if (actorRoles.contains(UserRole.CLUB_ADMIN.name())) {
-            return UserRole.CLUB_ADMIN;
-        }
-
-        throw new BadRequestException("error.auth.role_missing", new Object[0], "Authenticated token does not contain a supported role.");
-    }
-
 
     /**
      * Lekérdezi egy aktív meghívó adatait a megadott token alapján.
@@ -551,18 +527,6 @@ public class TeamInviteService {
             throw new BadRequestException("error.team.invite.invalid_role", new Object[]{invite.getInvitedRole()}, "Unsupported invite role.");
         }
         return fromRole;
-    }
-
-    /**
-     * Megkeres egy aktív (nem lejárt) meghívót a token alapján.
-     *
-     * @param token A meghívó tokenje.
-     * @return A megtalált és aktív TeamInvite entitás.
-     * @throws NotFoundException Ha a meghívó nem található.
-     * @throws ConflictException Ha a meghívó lejárt.
-     */
-    private TeamInvite findActiveInvite(String token) {
-        return findReadableInvite(token);
     }
 
     private TeamInvite findReadableInvite(String token) {

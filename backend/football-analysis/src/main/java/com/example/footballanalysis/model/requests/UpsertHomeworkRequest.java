@@ -2,7 +2,6 @@ package com.example.footballanalysis.model.requests;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
@@ -16,9 +15,8 @@ public record UpsertHomeworkRequest(
         @Size(max = 10000) String description,
         LocalDateTime dueAt,
         Boolean allowLate,               // null means true, like the column default
-        @NotNull(message = "{validation.homework.items}")
         @Size(max = 30, message = "{validation.homework.items}")
-        List<@Valid HomeworkItemRequest> items,
+        List<@Valid HomeworkItemRequest> items,   // a draft's whole list; must be null for a published homework
         boolean entireRoster,            // the draft's recipients; PublishHomeworkRequest decides at publish time
         List<UUID> playerProfileIds,     // null keeps the saved list, empty clears it
         LocalDateTime expectedUpdatedAt

@@ -23,10 +23,6 @@ public interface TeamInviteRepository extends JpaRepository<TeamInvite, UUID> {
     @Query("select invite from TeamInvite invite where invite.token = :token")
     Optional<TeamInvite> findByTokenForUpdate(@Param("token") String token);
 
-    boolean existsByToken(String token);
-
-    List<TeamInvite> findAllByTeam_Id(UUID teamId);
-
     void deleteAllByTeam_Id(UUID teamId);
 
     @Modifying

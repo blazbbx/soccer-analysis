@@ -83,6 +83,7 @@ public class HomeworkService {
     public HomeworkDetailResponse create(UUID teamId, UpsertHomeworkRequest request, User actor) {
         Team team = guard.requireTeam(teamId);
         userAccessService.requireHomeworkWrite(actor, teamId);
+        requireItems(request);
         recipients.requireValidDraft(request.entireRoster(), request.playerProfileIds(), teamId);
         Homework homework = new Homework();
         homework.setTeam(team);
@@ -93,7 +94,7 @@ public class HomeworkService {
         homework.setCreatedAt(now);
         homework.setUpdatedAt(now);
         homeworkRepository.save(homework);
-        content.sync(homework, request.items(), List.of(), false, actor);
+        content.replace(homework, request.items(), List.of(), actor);
         recipients.syncDraft(homework, request.entireRoster(), request.playerProfileIds());
         guard.auditHomework(actor, "HOMEWORK_CREATED", homework.getId(), "teamId=" + teamId);
         logHomework("Created homework", teamId, homework.getId());
@@ -108,31 +109,31 @@ public class HomeworkService {
         HomeworkGuard.requireNotArchived(homework);
         requireExpectedUpdatedAt(request.expectedUpdatedAt(), homework.getUpdatedAt());
 
+        // Only a draft's blocks change: once published, the questions stay as the recipients got them.
         boolean draft = homework.getStatus() == HomeworkStatus.DRAFT;
-        if (!draft && request.items().isEmpty()) {
-            throw itemsRequired();
-        }
-        if (!draft && request.dueAt() != null && request.dueAt().isBefore(homework.getPublishedAt())) {
-            throw dueBeforePublish();
-        }
         if (draft) {
+            requireItems(request);
             recipients.requireValidDraft(request.entireRoster(), request.playerProfileIds(), teamId);
+        } else {
+            if (request.items() != null) {
+                throw new ConflictException(
+                        "error.homework.items_locked",
+                        new Object[0],
+                        "A published homework's blocks cannot change. Make a copy instead.");
+            }
+            if (request.dueAt() != null && request.dueAt().isBefore(homework.getPublishedAt())) {
+                throw dueBeforePublish();
+            }
         }
 
         List<String> changed = changedFields(homework, request);
         applyFields(homework, request);
-        // Any hand-in locks the questions.
-        boolean locked = !draft && assignmentRepository.existsByHomework_IdAndSubmittedAtIsNotNull(homeworkId);
-        List<HomeworkItem> stored = itemRepository.findWithClipByHomeworkId(homeworkId);
-        if (content.sync(homework, request.items(), stored, locked, actor)) {
+        if (draft) {
+            content.replace(homework, request.items(), itemRepository.findWithClipByHomeworkId(homeworkId), actor);
             changed.add("items");
-        }
-        if (draft && recipients.syncDraft(homework, request.entireRoster(), request.playerProfileIds())) {
-            changed.add("recipients");
-        }
-        if (changed.isEmpty()) {
-            // A save without changes keeps the version, so the open hand-ins of the recipients do not go stale.
-            return views.detail(homework, teamId, null);
+            if (recipients.syncDraft(homework, request.entireRoster(), request.playerProfileIds())) {
+                changed.add("recipients");
+            }
         }
         homework.setUpdatedAt(guard.now());
         guard.auditHomework(actor, "HOMEWORK_UPDATED", homeworkId, "teamId=" + teamId + ",fields=" + String.join("|", changed));
@@ -316,6 +317,13 @@ public class HomeworkService {
         }
         if (!expected.equals(stored)) {
             throw new ConflictException("error.homework.stale_write", new Object[0], "The homework was updated by someone else.");
+        }
+    }
+
+    /** A draft's save is its whole block list, so the list must come along, even if empty. */
+    private static void requireItems(UpsertHomeworkRequest request) {
+        if (request.items() == null) {
+            throw new BadRequestException("validation.homework.items", new Object[0], "The draft's blocks are missing.");
         }
     }
 

@@ -13,13 +13,9 @@ import java.util.UUID;
 @Repository
 public interface CupMatchRepository extends JpaRepository<CupMatch, UUID> {
 
-    List<CupMatch> findByCup_IdOrderByScheduledAt(UUID cupId);
-
     List<CupMatch> findByCup_IdAndPlayedTrue(UUID cupId);
 
     Optional<CupMatch> findByIdAndCup_Id(UUID matchId, UUID cupId);
-
-    boolean existsByIdAndCup_Id(UUID matchId, UUID cupId);
 
     /** Every match of the pairing in the cup, in either direction (A–B and B–A are the same pairing). */
     @Query("""

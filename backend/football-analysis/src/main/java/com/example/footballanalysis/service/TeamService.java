@@ -51,7 +51,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Comparator;
@@ -359,7 +358,6 @@ public class TeamService {
 
         // Read before the roster rows go: afterwards these children cannot be found to recalculate.
         List<UUID> rosterProfileIds = teamRosterRepository.findProfileIdsByTeamId(id);
-        Map<UUID, Set<UUID>> requiringClubsBefore = medicalRequirementService.requiringClubIdsNow(rosterProfileIds);
         clearTeamMemberships(team);
         rehomeOpenChildLoginInvites(id);
         teamInviteRepository.deleteAllByTeam_Id(id);
@@ -373,7 +371,7 @@ public class TeamService {
 
         teamRepository.delete(team);
         teamRepository.flush();
-        medicalRequirementService.recalculate(rosterProfileIds, requiringClubsBefore);
+        medicalRequirementService.recalculate(rosterProfileIds);
 
         minioObjectCleanupService.deleteMatchArtifactsForTeamDeletion(homeMatches, clips);
         
@@ -537,7 +535,7 @@ public class TeamService {
 
     @Transactional
     public void removePlayerFromTeam(UUID teamId, UUID profileId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
         // Publishing homework takes the same lock before it reads the roster, so a new assignment cannot slip past this.
         teamRepository.findByIdForUpdate(teamId);
@@ -549,12 +547,11 @@ public class TeamService {
             throw new ConflictException("error.team.player.not_member", new Object[0], "Player not in team.");
         }
 
-        Map<UUID, Set<UUID>> requiringClubsBefore = medicalRequirementService.requiringClubIdsNow(List.of(profileId));
         teamEventService.releaseSeatsForRosterRemoval(profileId, teamId, actor);
         homeworkRecipients.releaseForRosterRemoval(profileId, teamId);
         teamRosterRepository.deleteById(rosterId);
         teamRosterRepository.flush();
-        medicalRequirementService.recalculate(List.of(profileId), requiringClubsBefore);
+        medicalRequirementService.recalculate(List.of(profileId));
         UUID linkedUserId = profile.getLinkedUser() != null ? profile.getLinkedUser().getId() : null;
         if (linkedUserId != null && playerProfileRepository.findTeamIdsByLinkedUserId(linkedUserId).isEmpty()) {
             extraHatService.revokeHat(linkedUserId, UserRole.PLAYER);
@@ -593,7 +590,7 @@ public class TeamService {
 
     @Transactional
     public void removeCoachFromTeam(UUID teamId, UUID coachId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
 
         userRepository.findById(coachId).orElseThrow(() -> new NotFoundException(
@@ -641,7 +638,7 @@ public class TeamService {
 
      @Transactional
      public void removeFanFromTeam(UUID teamId, UUID fanId, User actor) {
-        Team team = teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
+        teamRepository.findById(teamId).orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found."));
         if (actor != null) userAccessService.requireClubTeamManage(actor, teamId);
 
         userRepository.findById(fanId).orElseThrow(() -> new NotFoundException(
@@ -847,10 +844,6 @@ public class TeamService {
         }
         Club club = team.getClub();
         return userAccessService.isClubAdmin(actor, club != null ? club.getId() : null);
-    }
-
-    private TeamResponse toResponse(Team team) {
-        return toResponse(team, true);
     }
 
     private TeamResponse toResponse(Team team, boolean includeContactDetails) {

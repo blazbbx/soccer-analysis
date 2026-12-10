@@ -126,7 +126,7 @@ class MedicalStorageGuardTest {
         encrypted();
         clock.advance(MedicalStorageGuard.RECHECK_AFTER.plusSeconds(1));
         guard.requireSecure();
-        assertThat(guard.isSecure()).isTrue();
+        assertThat(guard.lastResult().secure()).isTrue();
         verify(s3Client, times(4)).getBucketEncryption(any(GetBucketEncryptionRequest.class));
     }
 
@@ -143,7 +143,7 @@ class MedicalStorageGuardTest {
 
     @Test
     void nothingIsSecureBeforeTheFirstCheck() {
-        assertThat(guard(false, UNIQUE_SECRET, HTTP).isSecure()).isFalse();
+        assertThat(guard(false, UNIQUE_SECRET, HTTP).lastResult().secure()).isFalse();
     }
 
     /** {@code doReturn}, because a {@code when(...)} on a stub that throws would throw while re-stubbing. */

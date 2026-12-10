@@ -721,10 +721,6 @@ class TeamServiceTest {
         UUID teamId = UUID.randomUUID();
         Team team = team(teamId, "Red Devils");
 
-        User coach = coach(UUID.randomUUID(), "coach@test.com");
-
-        User fan = fan(UUID.randomUUID(), "fan@test.com");
-
         Match match = match(UUID.randomUUID(), team, null);
         Clip clip = clip(UUID.randomUUID(), match);
 
@@ -1083,7 +1079,7 @@ class TeamServiceTest {
         InOrder order = inOrder(teamEventService, teamRosterRepository);
         order.verify(teamEventService).releaseSeatsForRosterRemoval(profileId, teamId, null);
         order.verify(teamRosterRepository).deleteById(new TeamRosterId(profileId, teamId));
-        verify(medicalRequirementService).recalculate(eq(List.of(profileId)), any());
+        verify(medicalRequirementService).recalculate(eq(List.of(profileId)));
         verify(playerProfileRepository, never()).delete(any());
         verify(extraHatService, never()).revokeHat(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
@@ -1342,17 +1338,6 @@ class TeamServiceTest {
         verify(extraHatService, never()).revokeHat(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
-    private Jwt jwt(String subject, String email) {
-        return Jwt.withTokenValue("token")
-                .header("alg", "none")
-                .subject(subject)
-                .claim("email", email)
-                .claim("preferred_username", email)
-                .issuedAt(Instant.now())
-                .expiresAt(Instant.now().plusSeconds(3600))
-                .build();
-    }
-
     private Jwt jwtWithoutEmail(String subject) {
         return Jwt.withTokenValue("token")
                 .header("alg", "none")
@@ -1451,10 +1436,6 @@ class TeamServiceTest {
         return coach;
     }
 
-    private User coach(UUID id, String keycloakId, String email) {
-        return coach(id, email);
-    }
-
     private User player(UUID id, String email) {
         User player = TestHats.user(UserRole.PLAYER);
         player.setId(id);
@@ -1464,19 +1445,6 @@ class TeamServiceTest {
         return player;
     }
 
-    private User player(UUID id, String firstName, String lastName, String email) {
-        User player = TestHats.user(UserRole.PLAYER);
-        player.setId(id);
-        player.setEmail(email);
-        player.setFirstName(firstName);
-        player.setLastName(lastName);
-        return player;
-    }
-
-    private User player(UUID id, String keycloakId, String email) {
-        return player(id, email);
-    }
-
     private User fan(UUID id, String email) {
         User fan = TestHats.user(UserRole.FAN);
         fan.setId(id);
@@ -1484,10 +1452,6 @@ class TeamServiceTest {
         fan.setFirstName("Fan");
         fan.setLastName("One");
         return fan;
-    }
-
-    private User fan(UUID id, String keycloakId, String email) {
-        return fan(id, email);
     }
 
     private void stubRoster(UUID teamId, PlayerProfile... profiles) {

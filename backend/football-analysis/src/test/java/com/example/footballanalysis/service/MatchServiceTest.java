@@ -36,8 +36,6 @@ import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.model.responses.MatchResponse;
 import com.example.footballanalysis.model.responses.PageResponse;
 
-import com.example.footballanalysis.repository.PlayerParentRepository;
-import com.example.footballanalysis.repository.PlayerProfileRepository;
 import software.amazon.awssdk.services.s3.S3Client;
 
 import java.time.LocalDateTime;
@@ -94,12 +92,6 @@ class MatchServiceTest {
     @Mock
     private S3Client s3Client;
 
-    @Mock
-    private PlayerProfileRepository playerProfileRepository;
-
-    @Mock
-    private PlayerParentRepository playerParentRepository;
-
     private MatchService createService() {
         return new MatchService(
                 matchRepository,
@@ -113,8 +105,6 @@ class MatchServiceTest {
                 cameraService,
                 new ObjectMapper(),
                 s3Client,
-                playerProfileRepository,
-                playerParentRepository,
                 matchMediaUrls);
     }
 
@@ -807,7 +797,7 @@ class MatchServiceTest {
                 .isInstanceOf(BadRequestException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test
@@ -827,7 +817,7 @@ class MatchServiceTest {
                 .isInstanceOf(NotFoundException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test
@@ -847,7 +837,7 @@ class MatchServiceTest {
                 .isInstanceOf(NotFoundException.class);
 
         verify(matchRepository, never()).save(any());
-        verify(videoStorageService, never()).generateUploadUrl(any());
+        verify(videoStorageService, never()).generateRawVideoUploadUrl(any(), anyLong());
     }
 
     @Test

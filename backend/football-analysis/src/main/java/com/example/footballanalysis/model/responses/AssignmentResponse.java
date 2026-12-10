@@ -19,7 +19,6 @@ public record AssignmentResponse(
         String title,
         String description,
         HomeworkStatus homeworkStatus,
-        LocalDateTime homeworkUpdatedAt,     // sent back with the hand-in, so answers to changed questions are refused
         UUID playerProfileId,
         String firstName,
         String lastName,

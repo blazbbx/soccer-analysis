@@ -1,7 +1,6 @@
 package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.exception.BadRequestException;
-import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.model.db.Homework;
 import com.example.footballanalysis.model.db.HomeworkAnswer;
 import com.example.footballanalysis.model.db.HomeworkAnswerId;
@@ -71,7 +70,6 @@ public class HomeworkAnswers {
         if (!HomeworkGuard.TODO.contains(assignment.getStatus())) {
             throw invalidTransition("This assignment cannot be handed in now.");
         }
-        requireCurrentQuestions(request.expectedUpdatedAt(), homework);
 
         Map<UUID, HomeworkItem> questions = content.questionsOf(homework.getId());
         Map<UUID, HomeworkAnswer> answers = new HashMap<>();
@@ -108,19 +106,6 @@ public class HomeworkAnswers {
                 + assignment.getPlayerProfile().getId() + ",submittedByRole=" + role + ",resubmission=" + resubmission);
         logAssignment("Submitted homework", homework, assignment);
         return views.toResponse(assignment, false, actor);
-    }
-
-    /** Any edit of the homework moves its update time, so a page showing the old questions cannot hand in against the new ones. */
-    private static void requireCurrentQuestions(LocalDateTime expected, Homework homework) {
-        if (expected == null) {
-            throw new BadRequestException(
-                    "validation.homework.expected_updated_at",
-                    new Object[0],
-                    "The update time of the homework is required.");
-        }
-        if (!expected.equals(homework.getUpdatedAt())) {
-            throw new ConflictException("error.homework.stale_write", new Object[0], "The homework changed since the page was loaded.");
-        }
     }
 
     /** A question whose clip is gone cannot be answered, so it must not block the hand-in. */

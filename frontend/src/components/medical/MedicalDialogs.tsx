@@ -21,15 +21,11 @@ import ReportProblemOutlinedIcon from "@mui/icons-material/ReportProblemOutlined
 import { useTranslation } from "react-i18next";
 import {
   MEDICAL_RESULTS,
-  correctMedicalDate,
-  medicalAdminAccess,
-  medicalAdminWithdrawal,
   openMedicalFile,
   rejectMedical,
   resultHasDate,
   submitMedicalInPerson,
   verifyMedical,
-  type MedicalAdminAccessResponse,
   type MedicalRejectionReason,
   type MedicalResult,
   type MedicalVerificationMethod,
@@ -37,7 +33,7 @@ import {
 import { MY_CHILDREN_QUERY_KEY } from "../../context/ChildrenContext";
 import { useSnackbar } from "../../context/SnackbarContext";
 import { PrimaryButton, SecondaryButton } from "../ui/Button";
-import { beforeSuffix, dateLabelKey, formatInstant, formatLongDate, problemDetail } from "./medicalFormat";
+import { beforeSuffix, dateLabelKey, formatLongDate, problemDetail } from "./medicalFormat";
 
 const dateFieldSx = {
   width: 190,
@@ -157,12 +153,13 @@ export const MedicalDataRule = () => {
   );
 };
 
-const FILE_REJECTION_REASONS: readonly MedicalRejectionReason[] = ["ILLEGIBLE", "NOT_REDACTED", "WRONG_PERSON", "RESULT_MISMATCH", "OTHER"];
-const PAPER_REJECTION_REASONS: readonly MedicalRejectionReason[] = ["WRONG_PERSON", "RESULT_MISMATCH", "OTHER"];
+const FILE_REJECTION_REASONS: readonly MedicalRejectionReason[] = ["ILLEGIBLE", "NOT_REDACTED", "WRONG_PERSON", "RESULT_MISMATCH", "WRONG_DATE", "OTHER"];
+const PAPER_REJECTION_REASONS: readonly MedicalRejectionReason[] = ["WRONG_PERSON", "RESULT_MISMATCH", "WRONG_DATE", "OTHER"];
 
 /**
  * "Ellenőrzés": the coach or the club admin confirms that the result and the date on the screen match the paper
- * (ORIGINAL) or the uploaded file (FILE), corrects a mistyped date from it, or rejects the row with a reason. For FILE
+ * (ORIGINAL) or the uploaded file (FILE), or rejects the row with a reason; a wrong date is one of them, and the parent
+ * submits it again (docs/tervek/sportorvosi-egyszerusites.md, D8). For FILE
  * the dialog shows the file beside the entered data, which is the opening the server asks for: it accepts these only
  * after the caller's own opening within 30 minutes.
  */
@@ -193,8 +190,7 @@ export const MedicalVerifyDialog = ({
   const [busy, setBusy] = useState(false);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
   const [fileFailed, setFileFailed] = useState(false);
-  const [mode, setMode] = useState<"verify" | "date" | "reject">("verify");
-  const [correctedDate, setCorrectedDate] = useState("");
+  const [mode, setMode] = useState<"verify" | "reject">("verify");
   const [reason, setReason] = useState<MedicalRejectionReason | "">("");
   // Every request writes an access row, so one dialog opening asks for the file once.
   const fileRequested = useRef(false);
@@ -217,7 +213,7 @@ export const MedicalVerifyDialog = ({
     ? t("medical.verify.file-text", { result: resultLabel, until: dateText })
     : t("medical.verify.original-text", { name, result: resultLabel, until: dateText });
 
-  const canCorrectDate = Boolean(result) && resultHasDate(result ?? "") && Boolean(validUntil);
+  const hasDate = Boolean(result) && resultHasDate(result ?? "") && Boolean(validUntil);
   const reasons = showsFile ? FILE_REJECTION_REASONS : PAPER_REJECTION_REASONS;
 
   const close = () => {
@@ -226,8 +222,9 @@ export const MedicalVerifyDialog = ({
     onClose();
   };
 
-  const switchMode = (next: "verify" | "date" | "reject") => {
+  const switchMode = (next: "verify" | "reject", preset: MedicalRejectionReason | "" = "") => {
     setMode(next);
+    setReason(preset);
     setChecked(false);
   };
 
@@ -250,9 +247,6 @@ export const MedicalVerifyDialog = ({
         if (!reason) return;
         await rejectMedical(profileId, { result, validUntil, method, reason });
         showSuccess(t("medical.review.rejected"));
-      } else if (mode === "date") {
-        await correctMedicalDate(profileId, { result, validUntil, method, correctedValidUntil: correctedDate });
-        showSuccess(t("medical.review.date-saved"));
       } else {
         await verifyMedical(profileId, { result, validUntil, method });
         showSuccess(t("medical.verify.saved"));
@@ -299,17 +293,6 @@ export const MedicalVerifyDialog = ({
                 )}
               </Box>
             )}
-            {mode === "date" && (
-              <TextField
-                type="date"
-                size="small"
-                required
-                label={t("medical.review.date-label")}
-                value={correctedDate}
-                onChange={(event) => setCorrectedDate(event.target.value)}
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-            )}
             {mode === "reject" ? (
               <>
                 <TextField
@@ -330,13 +313,13 @@ export const MedicalVerifyDialog = ({
               <FormControlLabel
                 sx={{ alignItems: "flex-start", m: 0 }}
                 control={<Checkbox checked={checked} onChange={(event) => setChecked(event.target.checked)} color="success" sx={{ mt: -0.75 }} />}
-                label={<Typography variant="body2">{mode === "date" ? t("medical.review.date-confirm") : text}</Typography>}
+                label={<Typography variant="body2">{text}</Typography>}
               />
             )}
             {mode === "verify" ? (
               <Stack spacing={1}>
-                {canCorrectDate && (
-                  <Button fullWidth variant="contained" startIcon={<EditCalendarIcon />} onClick={() => switchMode("date")}
+                {hasDate && (
+                  <Button fullWidth variant="contained" startIcon={<EditCalendarIcon />} onClick={() => switchMode("reject", "WRONG_DATE")}
                     sx={{ ...reviewButtonSx, bgcolor: "#d97706", "&:hover": { bgcolor: "#b45309" } }}>
                     {t("medical.review.date-problem")}
                   </Button>
@@ -378,11 +361,11 @@ export const MedicalVerifyDialog = ({
           </Button>
         ) : (
           <PrimaryButton
-            disabled={!checked || busy || (method === "FILE" && !opened) || (mode === "date" && !correctedDate)}
+            disabled={!checked || busy || (method === "FILE" && !opened)}
             onClick={() => void save()}
             sx={{ py: 0.75 }}
           >
-            {t(mode === "date" ? "medical.review.date-confirm-button" : "medical.verify.confirm")}
+            {t("medical.verify.confirm")}
           </PrimaryButton>
         )}
       </DialogActions>
@@ -478,156 +461,6 @@ export const MedicalInPersonDialog = ({
         ) : (
           <PrimaryButton disabled={!seen || !resultComplete(result, validUntil) || busy} onClick={() => void save()} sx={{ py: 0.75 }}>
             {t("medical.actions.save")}
-          </PrimaryButton>
-        )}
-      </DialogActions>
-    </Dialog>
-  );
-};
-
-const REASON_MIN = 20;
-const REASON_MAX = 500;
-
-/**
- * The platform admin's only look: technical facts with a reason, and a warning that the club sees it. No result, no
- * validity and no file. The answer is gone once the dialog closes; the next look needs a new reason.
- */
-export const MedicalAdminAccessDialog = ({
-  open,
-  profileId,
-  onClose,
-}: {
-  open: boolean;
-  profileId: string;
-  onClose: () => void;
-}) => {
-  const { t, i18n } = useTranslation();
-  const { showSuccess, showError } = useSnackbar();
-  const [reason, setReason] = useState("");
-  const [answer, setAnswer] = useState<MedicalAdminAccessResponse | null>(null);
-  const [withdrawReason, setWithdrawReason] = useState("");
-  const [withdrawing, setWithdrawing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const reasonOk = reason.trim().length >= REASON_MIN && reason.trim().length <= REASON_MAX;
-  const withdrawOk = withdrawReason.trim().length >= REASON_MIN && withdrawReason.trim().length <= REASON_MAX;
-
-  const close = () => {
-    setReason("");
-    setAnswer(null);
-    setWithdrawReason("");
-    setWithdrawing(false);
-    onClose();
-  };
-
-  const look = async () => {
-    setBusy(true);
-    try {
-      setAnswer(await medicalAdminAccess(profileId, reason.trim()));
-    } catch (err) {
-      const { status, detail } = problemDetail(err);
-      if (status !== 403) showError(detail || t("medical.messages.failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const withdraw = async () => {
-    if (!answer?.certificateId) return;
-    setBusy(true);
-    try {
-      await medicalAdminWithdrawal(profileId, answer.certificateId, withdrawReason.trim());
-      showSuccess(t("medical.messages.withdrawn"));
-      close();
-    } catch (err) {
-      const { status, detail } = problemDetail(err);
-      if (status !== 403) showError(detail || t("medical.messages.failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const yesNo = (value: boolean) => t(value ? "medical.admin.facts.yes" : "medical.admin.facts.no");
-  const time = (value?: string) => (value ? formatInstant(value, i18n.language) : "–");
-  const facts: [string, string][] = answer
-    ? [
-        ["required", yesNo(answer.required)],
-        ["file-required", yesNo(answer.fileRequired)],
-        ["current", yesNo(Boolean(answer.certificateId))],
-        ["evidence", answer.evidence ?? "–"],
-        ["has-file", yesNo(answer.hasFile)],
-        ["content-type", answer.contentType ?? "–"],
-        ["size", answer.sizeBytes != null ? String(answer.sizeBytes) : "–"],
-        ["submitted-at", time(answer.submittedAt)],
-        ["verified", yesNo(answer.verified)],
-        ["history-count", String(answer.historyCount)],
-        ["pending-count", String(answer.pendingCount)],
-        ["not-required-since", time(answer.notRequiredSince)],
-        ["file-not-required-since", time(answer.fileNotRequiredSince)],
-      ]
-    : [];
-
-  return (
-    <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ fontWeight: 700 }}>{t("medical.admin.title")}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2} sx={{ pt: 1 }}>
-          <Alert severity="warning">{t("medical.admin.warning")}</Alert>
-          {!answer ? (
-            <TextField
-              multiline
-              minRows={2}
-              label={t("medical.admin.reason")}
-              helperText={t("medical.admin.reason-hint", { min: REASON_MIN, max: REASON_MAX })}
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: REASON_MAX } }}
-            />
-          ) : (
-            <Box sx={{ p: 2, borderRadius: 2, border: "1px solid", borderColor: "divider" }}>
-              <Stack spacing={0.5}>
-                {facts.map(([key, value]) => (
-                  <Typography key={key} variant="body2" color="text.secondary">
-                    {t(`medical.admin.facts.${key}`)}: {value}
-                  </Typography>
-                ))}
-              </Stack>
-            </Box>
-          )}
-          {answer?.certificateId && (
-            withdrawing ? (
-              <Stack spacing={1}>
-                <TextField
-                  multiline
-                  minRows={2}
-                  label={t("medical.admin.withdraw-reason")}
-                  helperText={t("medical.admin.reason-hint", { min: REASON_MIN, max: REASON_MAX })}
-                  value={withdrawReason}
-                  onChange={(event) => setWithdrawReason(event.target.value)}
-                  slotProps={{ htmlInput: { maxLength: REASON_MAX } }}
-                />
-                <Box>
-                  <Button color="error" variant="outlined" size="small" disabled={!withdrawOk || busy} onClick={() => void withdraw()}
-                    sx={{ textTransform: "none", fontWeight: 700, borderRadius: 2 }}>
-                    {t("medical.admin.withdraw-confirm")}
-                  </Button>
-                </Box>
-              </Stack>
-            ) : (
-              <Box>
-                <Button color="error" variant="outlined" size="small" onClick={() => setWithdrawing(true)}
-                  sx={{ textTransform: "none", fontWeight: 700, borderRadius: 2 }}>
-                  {t("medical.admin.withdraw")}
-                </Button>
-              </Box>
-            )
-          )}
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
-        <SecondaryButton onClick={close}>{t("medical.actions.close")}</SecondaryButton>
-        {!answer && (
-          <PrimaryButton disabled={!reasonOk || busy} onClick={() => void look()} sx={{ py: 0.75 }}>
-            {t("medical.admin.look")}
           </PrimaryButton>
         )}
       </DialogActions>

@@ -135,7 +135,6 @@ public class HomeworkAssignmentViews {
                 homework.getTitle(),
                 homework.getDescription(),
                 homework.getStatus(),
-                homework.getUpdatedAt(),
                 profile.getId(),
                 profile.getFirstName(),
                 profile.getLastName(),

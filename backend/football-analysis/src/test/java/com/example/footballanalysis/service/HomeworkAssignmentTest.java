@@ -8,13 +8,9 @@ import com.example.footballanalysis.model.db.HomeworkQuestionKind;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.requests.CommentRequest;
 import com.example.footballanalysis.model.requests.HomeworkAnswerRequest;
-import com.example.footballanalysis.model.requests.PublishHomeworkRequest;
 import com.example.footballanalysis.model.requests.ReturnAssignmentRequest;
 import com.example.footballanalysis.model.requests.ReviewAssignmentRequest;
-import com.example.footballanalysis.model.db.HomeworkItemType;
-import com.example.footballanalysis.model.requests.HomeworkItemRequest;
 import com.example.footballanalysis.model.requests.UpsertHomeworkRequest;
-import com.example.footballanalysis.model.requests.SubmitAssignmentRequest;
 import com.example.footballanalysis.model.responses.AssignmentResponse;
 import com.example.footballanalysis.model.responses.HomeworkDetailResponse;
 import com.example.footballanalysis.model.responses.HomeworkSummaryCountsResponse;
@@ -22,7 +18,6 @@ import com.example.footballanalysis.model.responses.MyHomeworkResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -116,29 +111,6 @@ class HomeworkAssignmentTest extends HomeworkPostgresTestBase {
         assertThat(jdbc.queryForObject(
                 "select details from audit_events where event_type = 'HOMEWORK_SUBMITTED' and target_id = ?", String.class, id.toString()))
                 .contains("submittedByRole=PARENT");
-    }
-
-    @Test
-    void aPageShowingOldQuestionsCannotHandIn() {
-        HomeworkDetailResponse homework = publishNow(upsert(List.of(question("Miért?", true))), anna);
-        UUID id = assignmentOf(homework.id(), anna);
-        UUID item = homework.items().get(0).id();
-        LocalDateTime loaded = homeworkUpdatedAt(id);
-        // The page gets this time with the assignment and sends it back with the hand-in.
-        assertThat(assignmentViews.get(id, annaUser).homeworkUpdatedAt()).isEqualTo(loaded);
-        assertCode(() -> answerService.submit(id, new SubmitAssignmentRequest("x", null, null), annaUser),
-                BadRequestException.class, "validation.homework.expected_updated_at");
-
-        clock.set(NOW.plusMinutes(1));
-        homeworkService.update(teamId, homework.id(), new UpsertHomeworkRequest("Nézd meg a 2. gólt", null, null, null,
-                List.of(new HomeworkItemRequest(item, null, HomeworkItemType.QUESTION, "Miért pont ott?", null, null,
-                        HomeworkQuestionKind.FREE_TEXT, null, null, true, null, null)),
-                false, null, homework.updatedAt()), coach);
-
-        assertCode(() -> answerService.submit(id, new SubmitAssignmentRequest(null, List.of(answer(item, "mert", null)), loaded), annaUser),
-                ConflictException.class, "error.homework.stale_write");
-        assertThat(assignmentViews.get(id, annaUser).status()).isEqualTo(ASSIGNED);
-        assertThat(handIn(id, annaUser, null, List.of(answer(item, "mert", null))).status()).isEqualTo(SUBMITTED);
     }
 
     @Test
@@ -584,7 +556,7 @@ class HomeworkAssignmentTest extends HomeworkPostgresTestBase {
         UUID accepted = submitted(anna);
         review(accepted, coach);
         UUID waiting = submitted(anna);
-        HomeworkDetailResponse draft = homeworkService.create(teamId, new com.example.footballanalysis.model.requests.UpsertHomeworkRequest(
+        HomeworkDetailResponse draft = homeworkService.create(teamId, new UpsertHomeworkRequest(
                 "T", null, null, null, List.of(), false, List.of(anna), null), coach);
         clock.set(NOW.plusDays(1));
 
@@ -687,27 +659,6 @@ class HomeworkAssignmentTest extends HomeworkPostgresTestBase {
 
         assertThat(recipientService.addAssignees(teamId, homework.id(),
                 new com.example.footballanalysis.model.requests.AddHomeworkAssigneesRequest(List.of(bela)), coach)).hasSize(2);
-    }
-
-    // Saving without changes
-
-    @Test
-    void aSaveWithoutChangesKeepsTheVersionSoAnOpenHandInStillGoesThrough() {
-        HomeworkDetailResponse homework = publishNow(upsert(List.of(question("Miért?", false))), anna);
-        UUID id = assignmentOf(homework.id(), anna);
-        LocalDateTime loaded = homeworkUpdatedAt(id);
-        HomeworkDetailResponse current = homeworkService.get(teamId, homework.id(), coach);
-
-        clock.set(NOW.plusMinutes(5));
-        HomeworkDetailResponse saved = homeworkService.update(teamId, homework.id(), new UpsertHomeworkRequest(
-                current.title(), current.description(), current.dueAt(), current.allowLate(),
-                current.items().stream().map(item -> new HomeworkItemRequest(item.id(), null, item.type(), item.body(), item.clipId(),
-                        item.focusMs(), item.questionKind(), item.options(), item.correctOptions(), item.required(), item.refItemId(), null)).toList(),
-                false, null, current.updatedAt()), coach);
-
-        assertThat(saved.updatedAt()).isEqualTo(current.updatedAt());
-        assertThat(homeworkUpdatedAt(id)).isEqualTo(loaded);
-        assertThat(handIn(id, annaUser, "kész", null).status()).isEqualTo(SUBMITTED);
     }
 
     // Helpers

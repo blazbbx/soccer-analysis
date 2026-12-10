@@ -21,7 +21,6 @@ import com.example.footballanalysis.model.responses.PageResponse;
 import com.example.footballanalysis.paging.PageQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.example.footballanalysis.repository.*;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
@@ -65,8 +64,6 @@ public class MatchService {
     private final CameraService cameraService;
     private final ObjectMapper objectMapper;
     private final S3Client s3Client;
-    private final PlayerProfileRepository playerProfileRepository;
-    private final PlayerParentRepository playerParentRepository;
     private final MatchMediaUrls matchMediaUrls;
 
     @org.springframework.beans.factory.annotation.Value("${minio.buckets.tracking-data}")
@@ -610,38 +607,6 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         }
 
         return new ParsedObjectLocation(trackingDataBucket, matchId + ".json");
-    }
-
-    private ObjectNode readTrackingPayload(String bucket, String key) {
-        try (ResponseInputStream<GetObjectResponse> stream = s3Client.getObject(GetObjectRequest.builder()
-                .bucket(bucket)
-                .key(key)
-                .build())) {
-            JsonNode root = objectMapper.readTree(stream);
-            if (!(root instanceof ObjectNode objectNode)) {
-                throw new BadRequestException("validation.match.tracking.invalid_format", new Object[0], "Tracking payload must be a JSON object.");
-            }
-            return objectNode;
-        } catch (NoSuchKeyException ex) {
-            throw new NotFoundException("error.match.tracking_not_found", new Object[]{key}, "Could not load tracking payload: " + bucket + "/" + key);
-        } catch (java.io.IOException ex) {
-            throw new BadRequestException("validation.match.tracking.invalid_format", new Object[0], "Tracking payload is not valid JSON.");
-        } catch (Exception ex) {
-            throw new ExternalServiceException("Could not load tracking payload from storage.", ex);
-        }
-    }
-
-    private void writeTrackingPayload(String bucket, String key, ObjectNode payload) {
-        try {
-            PutObjectRequest putRequest = PutObjectRequest.builder()
-                    .bucket(bucket)
-                    .key(key)
-                    .contentType("application/json")
-                    .build();
-            s3Client.putObject(putRequest, software.amazon.awssdk.core.sync.RequestBody.fromString(objectMapper.writeValueAsString(payload)));
-        } catch (Exception ex) {
-            throw new ExternalServiceException("Could not save tracking payload.", ex);
-        }
     }
 
     // Streaming patch: read JSON from S3, copy fields except labelData, append new labelData and upload

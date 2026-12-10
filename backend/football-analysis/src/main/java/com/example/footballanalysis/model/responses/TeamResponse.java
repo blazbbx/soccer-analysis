@@ -32,12 +32,5 @@ public record TeamResponse(
             String email,
             LocalDate dateOfBirth
     ) {
-        public MemberInfo(UUID id, String firstName, String lastName) {
-            this(id, firstName, lastName, null, null, null);
-        }
-
-        public MemberInfo(UUID id, String firstName, String lastName, UUID linkedUserId) {
-            this(id, firstName, lastName, linkedUserId, null, null);
-        }
     }
 }

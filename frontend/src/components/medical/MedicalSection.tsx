@@ -28,24 +28,21 @@ import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
 import CloseIcon from "@mui/icons-material/Close";
 import HistoryIcon from "@mui/icons-material/History";
-import ShareOutlinedIcon from "@mui/icons-material/ShareOutlined";
 import { useTranslation } from "react-i18next";
 import {
+  acceptMedicalClub,
   getClubMedicalNotice,
   getMedicalStatus,
   getMyMedicalStatus,
-  markMedicalSeen,
   medicalQueryKey,
   MEDICAL_CONTENT_TYPES,
   MEDICAL_MAX_BYTES,
   myMedicalQueryKey,
   setMedicalParentAccess,
-  shareMedicalCertificate,
   submitMedicalCertificate,
   withdrawMedicalCertificate,
   type MedicalNoticeItem,
   type MedicalResult,
-  type MedicalShareableClubItem,
   type MedicalStatus,
 } from "../../api/medical";
 import { MY_CHILDREN_QUERY_KEY } from "../../context/ChildrenContext";
@@ -65,7 +62,7 @@ import {
   problemDetail,
 } from "./medicalFormat";
 import { MedicalStateIcon } from "./MedicalBits";
-import { MedicalAdminAccessDialog, MedicalDataRule, MedicalResultFields, openMedicalFileInNewTab, resultComplete } from "./MedicalDialogs";
+import { MedicalDataRule, MedicalResultFields, openMedicalFileInNewTab, resultComplete } from "./MedicalDialogs";
 import { MedicalRedactDialog } from "./MedicalRedactDialog";
 
 const GREEN = MEDICAL_COLORS.VALID;
@@ -133,7 +130,7 @@ export const MedicalSection = ({
    */
   profileId?: string;
   /**
-   * "manager": parent or club admin; the platform admin view shows nothing (it uses the break-glass dialog).
+   * "manager": parent or club admin; the platform admin has no sport medical view (only its own child's, as a parent).
    * "player": the child's own account; read only without the upload right, full for an adult player.
    */
   viewer: "manager" | "player";
@@ -178,14 +175,13 @@ export const MedicalSection = ({
   const [redacted, setRedacted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
-  const [adminAccessOpen, setAdminAccessOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
-  const [shareTarget, setShareTarget] = useState<MedicalShareableClubItem | null>(null);
+  const [acceptTarget, setAcceptTarget] = useState<MedicalNoticeItem | null>(null);
 
   const canAct = profileId.length > 0;
   // The child's own account without the right reads its state but does not submit; an adult player needs no right.
   const readOnly = isPlayer && Boolean(data) && !data?.canUploadMedical && !data?.adult;
-  // No club the certificate would go to can collect now: the server refuses a submission, so the form is not shown.
+  // No requiring club can collect now: the server refuses a submission, so the form is not shown.
   const submissionClosed = data?.submissionOpen === false;
   const formVisible = Boolean(
     data?.required && data.history !== undefined && !readOnly && !submissionClosed && (formOpen || !data.certificateId),
@@ -193,15 +189,6 @@ export const MedicalSection = ({
   useEffect(() => {
     onFormVisibleChange?.(formVisible);
   }, [formVisible, onFormVisibleChange]);
-
-  // The parent saw the new state someone else entered: the unread mark on the child's card goes.
-  const unseenCertificate = !isPlayer && data?.unseen ? data.certificateId : undefined;
-  useEffect(() => {
-    if (!unseenCertificate || !profileIdProp) return;
-    void markMedicalSeen(profileIdProp, unseenCertificate)
-      .then(() => queryClient.invalidateQueries({ queryKey: MY_CHILDREN_QUERY_KEY }))
-      .catch(() => undefined);
-  }, [unseenCertificate, profileIdProp, queryClient]);
 
   const refresh = async () => {
     await Promise.all([
@@ -313,14 +300,14 @@ export const MedicalSection = ({
     }
   };
 
-  /** Gives the current certificate to one more club; the dialog already showed and confirmed its notice. */
-  const doShare = async () => {
-    if (!shareTarget || !data?.certificateId || !canAct) return;
+  /** The family accepts one more club; the dialog already showed and confirmed its notice. */
+  const doAccept = async () => {
+    if (!acceptTarget || !canAct) return;
     setBusy(true);
     try {
-      await shareMedicalCertificate(profileId, data.certificateId, shareTarget.clubId);
-      showSuccess(t("medical.share.done", { club: shareTarget.clubName ?? "" }));
-      setShareTarget(null);
+      await acceptMedicalClub(profileId, acceptTarget.clubId);
+      showSuccess(t("medical.acceptance.done", { club: acceptTarget.clubName ?? "" }));
+      setAcceptTarget(null);
     } catch (err) {
       reportError(err, "medical.messages.failed");
     } finally {
@@ -368,21 +355,8 @@ export const MedicalSection = ({
     }
   };
 
-  // The platform admin has no medical view: only the break-glass path, with a reason the club sees.
-  if (platformAdminView) {
-    if (!profileIdProp) return null;
-    return (
-      <Box>
-        <Button size="small" variant="outlined" color="warning" startIcon={<MonitorHeartOutlinedIcon />}
-          onClick={() => setAdminAccessOpen(true)} sx={actionSx}>
-          {t("medical.admin.button")}
-        </Button>
-        {adminAccessOpen && (
-          <MedicalAdminAccessDialog open profileId={profileIdProp} onClose={() => setAdminAccessOpen(false)} />
-        )}
-      </Box>
-    );
-  }
+  // The platform admin has no sport medical view (docs/tervek/sportorvosi-egyszerusites.md, D10).
+  if (platformAdminView) return null;
   if (isLoading) return null;
   if (error) {
     const { status } = problemDetail(error);
@@ -440,7 +414,8 @@ export const MedicalSection = ({
   const isManager = !isPlayer;
   // A coach's response has no history: dates only, no file, and the form only in the upload dialog.
   const datesOnly = data.history === undefined;
-  const showForm = (!datesOnly || coachUpload) && !readOnly && !submissionClosed && (formOpen || !hasCurrent);
+  // A club whose entry the server would refuse (not accepted yet, and a certificate exists) gets no form.
+  const showForm = (!datesOnly || coachUpload) && !readOnly && !submissionClosed && data.entryAllowed !== false && (formOpen || !hasCurrent);
   // A coach without file access gets no certificate id, but the upload still replaces the row.
   const replacing = hasCurrent || (coachUpload && state !== "MISSING");
   // While the form is open the status shrinks, so the whole section fits a 1280×800 screen.
@@ -518,7 +493,7 @@ export const MedicalSection = ({
                   {t("medical.actions.open")}
                 </PrimaryButton>
               )}
-              {!showForm && !readOnly && !submissionClosed && (
+              {!showForm && !readOnly && !submissionClosed && data.entryAllowed !== false && (
                 <Button size="small" variant="outlined" color="inherit" startIcon={<AddIcon />} onClick={() => setFormOpen(true)}
                   sx={{ ...actionSx, borderColor: "divider" }}>
                   {t("medical.actions.new")}
@@ -608,6 +583,25 @@ export const MedicalSection = ({
           </Box>
         )}
 
+        {/* A club the family has not accepted yet sees no certificate, but may enter the first one in person. */}
+        {data.acceptancePending && (
+          <Alert severity="info">{t("medical.acceptance.pending-club")}</Alert>
+        )}
+
+        {/* A club that asks for the certificate later sees it only once the family accepts its notice: shown near the top, so the family notices it. */}
+        {!datesOnly && hasCurrent && !readOnly && (data.clubsAwaitingAcceptance ?? []).map((club) => (
+          <Alert key={club.clubId} severity="warning" variant="outlined"
+            action={(
+              <Button size="small" variant="contained" color="warning" disabled={busy || !canAct}
+                onClick={() => setAcceptTarget(club)} sx={{ ...actionSx, flexShrink: 0, alignSelf: "center" }}>
+                {t("medical.acceptance.button")}
+              </Button>
+            )}>
+            <Typography variant="body2" fontWeight={700}>{t("medical.acceptance.awaiting", { club: club.clubName ?? "" })}</Typography>
+            <Typography variant="body2">{t("medical.acceptance.awaiting-hint", { club: club.clubName ?? "" })}</Typography>
+          </Alert>
+        ))}
+
         {!datesOnly && !hasCurrent && data.rejectionReason && (
           <Alert severity="error">
             {t("medical.review.rejected-notice", {
@@ -671,15 +665,6 @@ export const MedicalSection = ({
                 {t("medical.verify.waiting")}
               </Typography>
             ))}
-            {data.dateCorrectedAt && (
-              <Typography variant="body2" sx={{ color: "warning.main", fontWeight: 700 }}>
-                {t("medical.review.date-corrected-notice", {
-                  role: t(`roles.${(data.dateCorrectedByRole ?? "").toLowerCase()}`).toLowerCase(),
-                  date: formatInstant(data.dateCorrectedAt, i18n.language),
-                  original: beforeSuffix(formatLongDate(data.originalValidUntil, i18n.language)),
-                })}
-              </Typography>
-            )}
             {!data.verified && positive && !fileRequired && (
               <Typography variant="caption" color="text.secondary">{t("medical.verify.show-original")}</Typography>
             )}
@@ -691,24 +676,22 @@ export const MedicalSection = ({
             {data.fileRequestedNext && (
               <Typography variant="caption" color="text.secondary">{t("medical.form.file-requested-next")}</Typography>
             )}
-            {data.sharedWith && (
-              <Typography variant="caption" color="text.secondary">
-                {data.sharedWith.length > 0
-                  ? t("medical.share.seen-by", { clubs: data.sharedWith.map((club) => club.clubName).filter(Boolean).join(", ") })
-                  : t("medical.share.seen-by-none")}
-              </Typography>
-            )}
-            {/* A club that became ready later does not see the certificate until the family shares it. */}
-            {(data.shareableClubs ?? []).map((club) => (
-              <Stack key={club.clubId} direction="row" spacing={1} alignItems="center" justifyContent="space-between"
-                sx={{ ...panelSx, py: 0.75, px: 1.25 }}>
-                <Typography variant="body2">{t("medical.share.not-seen", { club: club.clubName ?? "" })}</Typography>
-                <Button size="small" variant="outlined" color="inherit" startIcon={<ShareOutlinedIcon />} disabled={busy || !canAct}
-                  onClick={() => setShareTarget(club)} sx={{ ...actionSx, borderColor: "divider", flexShrink: 0 }}>
-                  {t("medical.share.button")}
-                </Button>
+            {/* Every requiring club that is ready sees the certificate, one that joined later too: the family sees which, with their notices. */}
+            {data.seenBy && (
+              <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="caption" color="text.secondary">
+                  {data.seenBy.length > 0
+                    ? t("medical.seen-by.list", { clubs: data.seenBy.map((club) => club.clubName).filter(Boolean).join(", ") })
+                    : t("medical.seen-by.none")}
+                </Typography>
+                {data.seenBy.filter((club) => club.noticeKind).map((club) => (
+                  <Button key={club.clubId} size="small" color="inherit" startIcon={<OpenInNewIcon />} onClick={() => void openNotice(club)}
+                    sx={{ ...actionSx, color: "text.secondary", py: 0 }}>
+                    {t("medical.notice.link-club", { club: club.clubName ?? "" })}
+                  </Button>
+                ))}
               </Stack>
-            ))}
+            )}
           </Stack>
         )}
 
@@ -731,17 +714,6 @@ export const MedicalSection = ({
             />
             <Typography variant="body2" fontWeight={700}>{t("medical.adult.parent-access")}</Typography>
           </Stack>
-        )}
-
-        {(data.adminAccesses ?? []).length > 0 && (
-          <Alert severity="info">
-            <Typography variant="body2" fontWeight={700}>{t("medical.admin.shown-title")}</Typography>
-            {(data.adminAccesses ?? []).map((access, index) => (
-              <Typography key={`${access.createdAt}-${index}`} variant="caption" sx={{ display: "block" }}>
-                {formatInstant(access.createdAt, i18n.language)} · {t(`medical.admin.action.${access.action}`)} · {access.reason}
-              </Typography>
-            ))}
-          </Alert>
         )}
 
         {showForm && (
@@ -879,7 +851,7 @@ export const MedicalSection = ({
               )}
 
               {!coachUpload && clubs && (
-                <Typography variant="caption" sx={{ fontWeight: 700 }}>{t("medical.share.recipients", { clubs })}</Typography>
+                <Typography variant="caption" sx={{ fontWeight: 700 }}>{t("medical.seen-by.recipients", { clubs })}</Typography>
               )}
 
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
@@ -977,26 +949,26 @@ export const MedicalSection = ({
         </DialogActions>
       </Dialog>
       <WithdrawDialog open={withdrawOpen} pending={busy} itemName={sentence} onClose={() => setWithdrawOpen(false)} onConfirm={doWithdraw} />
-      {shareTarget && (
-        <ShareDialog key={shareTarget.clubId} club={shareTarget} pending={busy} onClose={() => setShareTarget(null)}
-          onConfirm={() => void doShare()} onOpenNotice={() => void openNotice(shareTarget)} />
+      {acceptTarget && (
+        <AcceptDialog key={acceptTarget.clubId} club={acceptTarget} pending={busy} onClose={() => setAcceptTarget(null)}
+          onConfirm={() => void doAccept()} onOpenNotice={() => void openNotice(acceptTarget)} />
       )}
     </Frame>
   );
 };
 
 /**
- * Sharing the current certificate with one more club: its name, law and notice, and the confirmation that the notice
- * was read. A club that asks for the redacted copy cannot get a certificate without a file: a new submission is needed.
+ * Accepting one more club: its name, law and notice, and the confirmation that the notice was read. Nothing is
+ * submitted again: the club sees the current certificate with its verification.
  */
-const ShareDialog = ({
+const AcceptDialog = ({
   club,
   pending,
   onClose,
   onConfirm,
   onOpenNotice,
 }: {
-  club: MedicalShareableClubItem;
+  club: MedicalNoticeItem;
   pending: boolean;
   onClose: () => void;
   onConfirm: () => void;
@@ -1007,11 +979,11 @@ const ShareDialog = ({
   const name = club.clubName ?? "";
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle sx={{ fontWeight: 700 }}>{t("medical.share.title", { club: name })}</DialogTitle>
+      <DialogTitle sx={{ fontWeight: 700 }}>{t("medical.acceptance.title", { club: name })}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5}>
-          <Typography variant="body2" color="text.secondary">{t("medical.share.body", { club: name })}</Typography>
-          {club.legalBasis && <Typography variant="body2">{t("medical.share.law", { law: club.legalBasis })}</Typography>}
+          <Typography variant="body2" color="text.secondary">{t("medical.acceptance.body", { club: name })}</Typography>
+          {club.legalBasis && <Typography variant="body2">{t("medical.acceptance.law", { law: club.legalBasis })}</Typography>}
           {club.noticeKind && (
             <Box>
               <Button size="small" color="inherit" startIcon={<OpenInNewIcon />} onClick={onOpenNotice}
@@ -1020,24 +992,18 @@ const ShareDialog = ({
               </Button>
             </Box>
           )}
-          {club.needsFile ? (
-            <Alert severity="info">{t("medical.share.needs-file")}</Alert>
-          ) : (
-            <FormControlLabel
-              sx={{ alignItems: "flex-start", m: 0, py: 0.75, pl: 0.5, pr: 1.25, borderRadius: 2, border: "1px solid", borderColor: "divider", bgcolor: "action.hover" }}
-              control={<Checkbox size="small" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} sx={{ mt: -0.5, mr: 0.25 }} color="success" />}
-              label={<Typography variant="caption" sx={{ display: "block", lineHeight: 1.35 }}>{t("medical.share.confirm", { club: name })}</Typography>}
-            />
-          )}
+          <FormControlLabel
+            sx={{ alignItems: "flex-start", m: 0, py: 0.75, pl: 0.5, pr: 1.25, borderRadius: 2, border: "1px solid", borderColor: "divider", bgcolor: "action.hover" }}
+            control={<Checkbox size="small" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} sx={{ mt: -0.5, mr: 0.25 }} color="success" />}
+            label={<Typography variant="caption" sx={{ display: "block", lineHeight: 1.35 }}>{t("medical.acceptance.confirm", { club: name })}</Typography>}
+          />
         </Stack>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <SecondaryButton onClick={onClose}>{t("common.cancel")}</SecondaryButton>
-        {!club.needsFile && (
-          <PrimaryButton startIcon={<ShareOutlinedIcon />} disabled={!confirmed || pending} onClick={onConfirm} sx={{ py: 0.75 }}>
-            {t("medical.share.button")}
-          </PrimaryButton>
-        )}
+        <PrimaryButton disabled={!confirmed || pending} onClick={onConfirm} sx={{ py: 0.75 }}>
+          {t("medical.acceptance.button")}
+        </PrimaryButton>
       </DialogActions>
     </Dialog>
   );

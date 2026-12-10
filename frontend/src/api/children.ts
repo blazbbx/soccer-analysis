@@ -24,8 +24,6 @@ export interface ChildResponse {
   medicalValidUntil?: string;
   medicalDaysRemaining?: number;
   medicalVerified?: boolean;
-  /** Someone else entered the current sport medical data, or a break-glass access is new, and this parent has not looked yet. */
-  medicalUnseen?: boolean;
   /** An adult child manages the data and has not let the parents see it. */
   medicalAdultManaged?: boolean;
   canUploadMedical?: boolean;
@@ -123,12 +121,6 @@ export const acceptInviteWithDetails = (
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-
-export const createChildLoginInvite = (profileId: string) =>
-  customInstance<InviteTokenResponse>(
-    `/api/player-profiles/${profileId}/child-login-invites`,
-    { method: "POST" },
-  );
 
 export interface CreateChildLoginRequest {
   email: string;

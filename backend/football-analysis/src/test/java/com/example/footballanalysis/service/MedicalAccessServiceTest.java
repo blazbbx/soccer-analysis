@@ -3,7 +3,6 @@ package com.example.footballanalysis.service;
 import com.example.footballanalysis.model.db.user.User;
 
 import com.example.footballanalysis.model.db.Club;
-import com.example.footballanalysis.model.db.MedicalCertificate;
 import com.example.footballanalysis.model.db.MedicalEvidence;
 import com.example.footballanalysis.model.db.MedicalMode;
 import com.example.footballanalysis.model.db.MedicalSubmitterRole;
@@ -44,6 +43,8 @@ class MedicalAccessServiceTest {
     private com.example.footballanalysis.repository.PlayerProfileRepository playerProfileRepository;
     @Mock
     private MedicalAgePolicy agePolicy;
+    @Mock
+    private com.example.footballanalysis.repository.MedicalClubAcceptanceRepository acceptanceRepository;
     @InjectMocks
     private MedicalAccessService medicalAccess;
 
@@ -66,7 +67,11 @@ class MedicalAccessServiceTest {
         TestHats.grant(adminOfB, UserRole.CLUB_ADMIN);
         when(userAccessService.hasHat(adminOfB, UserRole.CLUB_ADMIN)).thenReturn(true);
         // The child is required in club A only. Club B is OFF, so it is not among the requiring clubs.
-        when(medicalRequirementService.requiringClubIds(profileId)).thenReturn(Set.of(clubA));
+        Team teamA = new Team();
+        teamA.setId(UUID.randomUUID());
+        teamA.setClub(club(clubA));
+        when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(teamA));
+        when(medicalRequirementService.readyClubsAmong(List.of(teamA))).thenReturn(List.of(teamA.getClub()));
         lenient().when(userAccessService.isClubAdmin(adminOfB, clubB)).thenReturn(true);
         lenient().when(userAccessService.isClubAdmin(adminOfB, clubA)).thenReturn(false);
 
@@ -85,6 +90,7 @@ class MedicalAccessServiceTest {
         Team onTeam = MedicalRequirementServiceTest.team(MedicalRequirementServiceTest.club(MedicalMode.ON, 3), MedicalMode.INHERIT);
         when(userAccessService.hasHat(coach, UserRole.COACH)).thenReturn(true);
         when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(onTeam));
+        when(medicalRequirementService.readyClubsAmong(List.of(onTeam))).thenReturn(List.of(onTeam.getClub()));
         when(teamMembershipQuery.isCoachOnTeam(coach.getId(), onTeam.getId())).thenReturn(false);
 
         assertThat(medicalAccess.isCoachRequiringProfile(coach, profileId)).isFalse();
@@ -146,7 +152,6 @@ class MedicalAccessServiceTest {
         when(userAccessService.isAdmin(operator)).thenReturn(true);
         lenient().when(userAccessService.hasHat(eq(operator), any())).thenReturn(true);
         lenient().when(userAccessService.isClubAdmin(eq(operator), any())).thenReturn(true);
-        lenient().when(medicalRequirementService.requiringClubIds(profileId)).thenReturn(Set.of(clubA));
         lenient().when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(onTeam));
         lenient().when(teamMembershipQuery.isCoachOnTeam(operator.getId(), onTeam.getId())).thenReturn(true);
 
@@ -170,90 +175,97 @@ class MedicalAccessServiceTest {
         assertThat(medicalAccess.managerRole(operator, profileId)).contains(MedicalSubmitterRole.PARENT);
     }
 
-    // ---------------------------------------------------------------- the clubs a row is meant for
+    // ---------------------------------------------------------------- ready clubs
 
+    /** Only a ready club sees the child's certificate (docs/tervek/sportorvosi-egyszerusites.md, D1). */
     @Test
-    void aClubSeesARowOnlyAsARecipientThatIsReadyAndRequiring() {
-        MedicalCertificate row = new MedicalCertificate();
-        row.setClubIds(List.of(clubA, clubB));
-        // Club B is a recipient but not ready (or no longer requiring); a third club is ready but no recipient.
-        UUID clubC = UUID.randomUUID();
-        when(medicalRequirementService.readyClubsAmong(any())).thenReturn(List.of(club(clubA), club(clubC)));
+    void theClubAdminAndTheCoachReachTheChildOnlyThroughAReadyClub() {
+        Club ready = MedicalRequirementServiceTest.club(MedicalMode.ON, 3);
+        ready.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
+        ready.setMedicalCoachFileAccess(true);
+        Club notReady = MedicalRequirementServiceTest.club(MedicalMode.ON, 3);
+        notReady.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
+        notReady.setMedicalCoachFileAccess(true);
+        Team readyTeam = MedicalRequirementServiceTest.team(ready, MedicalMode.INHERIT);
+        Team notReadyTeam = MedicalRequirementServiceTest.team(notReady, MedicalMode.INHERIT);
+        when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(readyTeam, notReadyTeam));
+        when(medicalRequirementService.readyClubsAmong(any())).thenReturn(List.of(ready));
+        lenient().when(medicalRequirementService.readyRequiringClubs(profileId)).thenReturn(List.of(ready));
+        // The family accepted both clubs: only readiness decides here.
+        lenient().when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(ready.getId(), notReady.getId()));
 
-        assertThat(medicalAccess.seeingClubIds(profileId, row)).containsExactly(clubA);
-        assertThat(medicalAccess.seeingClubIds(profileId, null)).isEmpty();
-        assertThat(medicalAccess.seeingClubIds(profileId, new MedicalCertificate())).isEmpty();
+        User notReadyAdmin = clubAdmin(notReady);
+        User notReadyCoach = coach(notReadyTeam);
+        assertThat(medicalAccess.isClubAdminRequiringProfile(notReadyAdmin, profileId)).isFalse();
+        assertThat(medicalAccess.isClubAdminRequiringFile(notReadyAdmin, profileId)).isFalse();
+        assertThat(medicalAccess.isCoachRequiringProfile(notReadyCoach, profileId)).isFalse();
+        assertThat(medicalAccess.isCoachWithFileAccess(notReadyCoach, profileId)).isFalse();
+        assertThat(medicalAccess.actorClubsFor(notReadyAdmin, profileId)).isEmpty();
+        assertThat(medicalAccess.actorClubsFor(notReadyCoach, profileId)).isEmpty();
+
+        User readyAdmin = clubAdmin(ready);
+        User readyCoach = coach(readyTeam);
+        assertThat(medicalAccess.isClubAdminRequiringProfile(readyAdmin, profileId)).isTrue();
+        assertThat(medicalAccess.isClubAdminRequiringFile(readyAdmin, profileId)).isTrue();
+        assertThat(medicalAccess.isCoachRequiringProfile(readyCoach, profileId)).isTrue();
+        assertThat(medicalAccess.isCoachWithFileAccess(readyCoach, profileId)).isTrue();
+        assertThat(medicalAccess.actorClubsFor(readyAdmin, profileId)).containsExactly(ready.getId());
+        assertThat(medicalAccess.actorClubsFor(readyCoach, profileId)).containsExactly(ready.getId());
+        assertThat(medicalAccess.acceptedActorClubsFor(readyAdmin, profileId)).containsExactly(ready.getId());
+        // Not accepted: the club does not count among those the caller verifies through.
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(notReady.getId()));
+        assertThat(medicalAccess.acceptedActorClubsFor(readyAdmin, profileId)).isEmpty();
+        assertThat(medicalAccess.acceptedActorClubsFor(readyCoach, profileId)).isEmpty();
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(ready.getId(), notReady.getId()));
+
+        // The coach opens the file only where its club lets it.
+        ready.setMedicalCoachFileAccess(false);
+        assertThat(medicalAccess.isCoachWithFileAccess(readyCoach, profileId)).isFalse();
     }
 
+    /** A ready club reaches the child (it may enter), but sees the certificate only after the family accepted it. */
     @Test
-    void theClubAdminAndTheCoachActOnARowOnlyThroughAClubThatSeesIt() {
-        Club seeing = MedicalRequirementServiceTest.club(MedicalMode.ON, 3);
-        seeing.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
-        seeing.setMedicalCoachFileAccess(true);
-        Club other = MedicalRequirementServiceTest.club(MedicalMode.ON, 3);
-        other.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
-        other.setMedicalCoachFileAccess(true);
-        Team seeingTeam = MedicalRequirementServiceTest.team(seeing, MedicalMode.INHERIT);
-        Team otherTeam = MedicalRequirementServiceTest.team(other, MedicalMode.INHERIT);
-        when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(seeingTeam, otherTeam));
-        when(medicalRequirementService.requiringClubIds(profileId)).thenReturn(Set.of(seeing.getId(), other.getId()));
-        when(medicalRequirementService.readyClubsAmong(any())).thenReturn(List.of(seeing, other));
-        MedicalCertificate row = new MedicalCertificate();
-        row.setClubIds(List.of(seeing.getId()));
+    void aReadyClubSeesTheCertificateOnlyAfterTheFamilyAcceptedIt() {
+        Club club = MedicalRequirementServiceTest.club(MedicalMode.ON, 3);
+        club.setMedicalEvidence(MedicalEvidence.REDACTED_FILE);
+        Team team = MedicalRequirementServiceTest.team(club, MedicalMode.INHERIT);
+        when(medicalRequirementService.requiringTeams(profileId)).thenReturn(List.of(team));
+        when(medicalRequirementService.readyClubsAmong(any())).thenReturn(List.of(club));
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of());
+        User admin = clubAdmin(club);
+        User coach = coach(team);
 
-        User otherAdmin = TestHats.user(UserRole.CLUB_ADMIN);
-        otherAdmin.setId(UUID.randomUUID());
-        when(userAccessService.hasHat(otherAdmin, UserRole.CLUB_ADMIN)).thenReturn(true);
-        lenient().when(userAccessService.isClubAdmin(otherAdmin, other.getId())).thenReturn(true);
-        User otherCoach = TestHats.user(UserRole.COACH);
-        otherCoach.setId(UUID.randomUUID());
-        when(userAccessService.hasHat(otherCoach, UserRole.COACH)).thenReturn(true);
-        lenient().when(teamMembershipQuery.isCoachOnTeam(otherCoach.getId(), otherTeam.getId())).thenReturn(true);
+        assertThat(medicalAccess.isClubAdminRequiringProfile(admin, profileId)).isTrue();
+        assertThat(medicalAccess.isCoachRequiringProfile(coach, profileId)).isTrue();
+        assertThat(medicalAccess.isClubAdminSeeing(admin, profileId)).isFalse();
+        assertThat(medicalAccess.isClubAdminRequiringFile(admin, profileId)).isFalse();
+        assertThat(medicalAccess.isCoachSeeing(coach, profileId)).isFalse();
 
-        // Both still reach the child through their requiring club, but not this row.
-        assertThat(medicalAccess.isClubAdminRequiringProfile(otherAdmin, profileId)).isTrue();
-        assertThat(medicalAccess.isClubAdminSeeing(otherAdmin, profileId, row)).isFalse();
-        assertThat(medicalAccess.isClubAdminSeeingFile(otherAdmin, profileId, row)).isFalse();
-        assertThat(medicalAccess.isCoachRequiringProfile(otherCoach, profileId)).isTrue();
-        assertThat(medicalAccess.isCoachSeeing(otherCoach, profileId, row)).isFalse();
-        assertThat(medicalAccess.isCoachWithFileAccessSeeing(otherCoach, profileId, row)).isFalse();
-        assertThat(medicalAccess.actorClubsFor(otherAdmin, profileId)).containsExactly(other.getId());
-        assertThat(medicalAccess.actorClubsFor(otherCoach, profileId)).containsExactly(other.getId());
+        when(acceptanceRepository.findClubIdsByProfileId(profileId)).thenReturn(Set.of(club.getId()));
+        assertThat(medicalAccess.isClubAdminSeeing(admin, profileId)).isTrue();
+        assertThat(medicalAccess.isClubAdminRequiringFile(admin, profileId)).isTrue();
+        assertThat(medicalAccess.isCoachSeeing(coach, profileId)).isTrue();
+    }
 
-        row.setClubIds(List.of(seeing.getId(), other.getId()));
-        assertThat(medicalAccess.isClubAdminSeeing(otherAdmin, profileId, row)).isTrue();
-        assertThat(medicalAccess.isClubAdminSeeingFile(otherAdmin, profileId, row)).isTrue();
-        assertThat(medicalAccess.isCoachSeeing(otherCoach, profileId, row)).isTrue();
-        assertThat(medicalAccess.isCoachWithFileAccessSeeing(otherCoach, profileId, row)).isTrue();
-        assertThat(medicalAccess.isCoachSeeing(otherCoach, profileId, null)).isFalse();
+    private User clubAdmin(Club club) {
+        User admin = TestHats.user(UserRole.CLUB_ADMIN);
+        admin.setId(UUID.randomUUID());
+        lenient().when(userAccessService.hasHat(admin, UserRole.CLUB_ADMIN)).thenReturn(true);
+        lenient().when(userAccessService.isClubAdmin(admin, club.getId())).thenReturn(true);
+        return admin;
+    }
+
+    private User coach(Team team) {
+        User coach = TestHats.user(UserRole.COACH);
+        coach.setId(UUID.randomUUID());
+        lenient().when(userAccessService.hasHat(coach, UserRole.COACH)).thenReturn(true);
+        lenient().when(teamMembershipQuery.isCoachOnTeam(coach.getId(), team.getId())).thenReturn(true);
+        return coach;
     }
 
     private static Club club(UUID id) {
         Club club = new Club();
         club.setId(id);
         return club;
-    }
-
-    @Test
-    void onlyTheFamilySideShares() {
-        PlayerProfile profile = new PlayerProfile();
-        profile.setId(profileId);
-        User parent = TestHats.user(UserRole.PARENT);
-        parent.setId(UUID.randomUUID());
-        when(playerParentRepository.existsById(new PlayerParentId(parent.getId(), profileId))).thenReturn(true);
-        User child = TestHats.user(UserRole.PLAYER);
-        child.setId(UUID.randomUUID());
-        profile.setLinkedUser(child);
-        User clubAdmin = TestHats.user(UserRole.CLUB_ADMIN);
-        clubAdmin.setId(UUID.randomUUID());
-        lenient().when(userAccessService.hasHat(eq(clubAdmin), any())).thenReturn(true);
-        lenient().when(userAccessService.isClubAdmin(eq(clubAdmin), any())).thenReturn(true);
-        lenient().when(medicalRequirementService.requiringClubIds(profileId)).thenReturn(Set.of(clubA));
-
-        assertThat(medicalAccess.canShare(parent, profile)).isTrue();
-        assertThat(medicalAccess.canShare(clubAdmin, profile)).isFalse();
-        assertThat(medicalAccess.canShare(child, profile)).isFalse();
-        profile.setCanUploadMedical(true);
-        assertThat(medicalAccess.canShare(child, profile)).isTrue();
     }
 }

@@ -6,10 +6,9 @@ import com.example.footballanalysis.exception.ForbiddenException;
 import com.example.footballanalysis.exception.NotFoundException;
 import com.example.footballanalysis.exception.UnauthorizedException;
 import com.example.footballanalysis.model.db.Club;
-import com.example.footballanalysis.model.db.MedicalAdminAccess;
 import com.example.footballanalysis.model.db.MedicalCertificate;
-import com.example.footballanalysis.model.db.MedicalParentSeen;
-import com.example.footballanalysis.model.db.MedicalParentSeenId;
+import com.example.footballanalysis.model.db.MedicalClubAcceptance;
+import com.example.footballanalysis.model.db.MedicalClubAcceptanceId;
 import com.example.footballanalysis.model.db.MedicalRejectionReason;
 import com.example.footballanalysis.model.db.MedicalResult;
 import com.example.footballanalysis.model.db.MedicalSubmitterRole;
@@ -17,42 +16,32 @@ import com.example.footballanalysis.model.db.PlayerProfile;
 import com.example.footballanalysis.model.db.Team;
 import com.example.footballanalysis.model.db.user.User;
 import com.example.footballanalysis.model.db.user.UserRole;
-import com.example.footballanalysis.model.requests.MedicalAdminAccessRequest;
-import com.example.footballanalysis.model.requests.MedicalAdminWithdrawalRequest;
+import com.example.footballanalysis.model.requests.MedicalClubAcceptanceRequest;
 import com.example.footballanalysis.model.requests.MedicalInPersonRequest;
-import com.example.footballanalysis.model.requests.MedicalDateCorrectionRequest;
 import com.example.footballanalysis.model.requests.MedicalRejectionRequest;
-import com.example.footballanalysis.model.requests.MedicalShareRequest;
 import com.example.footballanalysis.model.requests.MedicalVerificationRequest;
 import com.example.footballanalysis.model.requests.SetMedicalUploadRightRequest;
 import com.example.footballanalysis.model.requests.SubmitMedicalCertificateRequest;
-import com.example.footballanalysis.model.responses.MedicalAdminAccessItem;
-import com.example.footballanalysis.model.responses.MedicalAdminAccessResponse;
 import com.example.footballanalysis.model.responses.ClubMedicalStatusItem;
 import com.example.footballanalysis.model.responses.ClubMedicalStatusResponse;
-import com.example.footballanalysis.model.responses.MedicalClubItem;
 import com.example.footballanalysis.model.responses.MedicalFileResponse;
 import com.example.footballanalysis.model.responses.MedicalHistoryItemResponse;
 import com.example.footballanalysis.model.responses.MedicalNoticeItem;
-import com.example.footballanalysis.model.responses.MedicalShareableClubItem;
 import com.example.footballanalysis.model.responses.MedicalStatusResponse;
 import com.example.footballanalysis.model.responses.MedicalUploadResponse;
 import com.example.footballanalysis.model.responses.MedicalUploadRightResponse;
-import com.example.footballanalysis.model.responses.PageResponse;
 import com.example.footballanalysis.model.responses.TeamMedicalStatusItem;
 import com.example.footballanalysis.model.responses.TeamMedicalStatusResponse;
 import com.example.footballanalysis.paging.PageQuery;
 import com.example.footballanalysis.repository.AuditEventRepository;
-import com.example.footballanalysis.repository.MedicalAdminAccessRepository;
 import com.example.footballanalysis.repository.MedicalCertificateRepository;
-import com.example.footballanalysis.repository.MedicalParentSeenRepository;
+import com.example.footballanalysis.repository.MedicalClubAcceptanceRepository;
 import com.example.footballanalysis.repository.PlayerProfileRepository;
 import com.example.footballanalysis.repository.TeamMembershipQuery;
 import com.example.footballanalysis.repository.TeamRepository;
 import com.example.footballanalysis.repository.TeamRosterRepository;
 import com.example.footballanalysis.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -78,15 +67,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
  * Sport medical certificates of a child (docs/sportorvosi-beadas.md). The file never passes through
  * the application: the browser puts it on a presigned URL, and {@link #complete} checks the stored
- * object before the certificate becomes current. The platform admin has no view of its own: it reads,
- * opens and withdraws only through the break-glass calls, with a reason the club sees
- * (docs/sportorvosi-jogszeruseg.md).
+ * object before the certificate becomes current. The certificate belongs to the child: a requiring club that is ready
+ * sees the current one once the family accepted its notice (docs/tervek/sportorvosi-egyszerusites.md, 6. szelet).
+ * Clubs see the current certificate only, never the history. The platform admin has no sport medical access.
  */
 @Service
 @Slf4j
@@ -97,13 +85,10 @@ public class MedicalCertificateService {
     static final long MAX_BYTES = 10_485_760L;
     static final Duration PENDING_TTL = Duration.ofMinutes(20);
     static final int MAX_PENDING = 3;
-    static final int ADMIN_REASON_MIN = 20;
-    static final int ADMIN_REASON_MAX = 500;
     /** A FILE verification needs the caller's own opening of the file within this time. */
     static final Duration FILE_VERIFICATION_WINDOW = Duration.ofMinutes(30);
 
     private final MedicalCertificateRepository certificateRepository;
-    private final MedicalAdminAccessRepository adminAccessRepository;
     private final PlayerProfileRepository playerProfileRepository;
     private final TeamRepository teamRepository;
     private final TeamRosterRepository teamRosterRepository;
@@ -117,13 +102,12 @@ public class MedicalCertificateService {
     private final MedicalCompliance compliance;
     private final AuditEventService auditEventService;
     private final AuditEventRepository auditEventRepository;
-    private final MedicalParentSeenRepository parentSeenRepository;
+    private final MedicalClubAcceptanceRepository acceptanceRepository;
     private final Clock clock;
     private final TransactionTemplate requiresNew;
     private final TransactionTemplate readOnly;
 
     public MedicalCertificateService(MedicalCertificateRepository certificateRepository,
-                                     MedicalAdminAccessRepository adminAccessRepository,
                                      PlayerProfileRepository playerProfileRepository,
                                      TeamRepository teamRepository,
                                      TeamRosterRepository teamRosterRepository,
@@ -137,11 +121,10 @@ public class MedicalCertificateService {
                                      MedicalCompliance compliance,
                                      AuditEventService auditEventService,
                                      AuditEventRepository auditEventRepository,
-                                     MedicalParentSeenRepository parentSeenRepository,
+                                     MedicalClubAcceptanceRepository acceptanceRepository,
                                      Clock clock,
                                      PlatformTransactionManager transactionManager) {
         this.certificateRepository = certificateRepository;
-        this.adminAccessRepository = adminAccessRepository;
         this.playerProfileRepository = playerProfileRepository;
         this.teamRepository = teamRepository;
         this.teamRosterRepository = teamRosterRepository;
@@ -155,7 +138,7 @@ public class MedicalCertificateService {
         this.compliance = compliance;
         this.auditEventService = auditEventService;
         this.auditEventRepository = auditEventRepository;
-        this.parentSeenRepository = parentSeenRepository;
+        this.acceptanceRepository = acceptanceRepository;
         this.clock = clock;
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -166,9 +149,9 @@ public class MedicalCertificateService {
     // ---------------------------------------------------------------- submit
 
     /**
-     * Starts a submission. It goes to the requiring clubs that are ready now (the recipients,
-     * docs/funkciok/sportorvosi/sportorvosi-klubhoz-kotes.md): the notices shown are theirs, and the file mode counts
-     * only their teams. A club admin's or a coach's own upload goes only to its own clubs. Where the child needs no file (docs/sportorvosi-jogszeruseg.md, Bizonyítási mód) the row is
+     * Starts a submission. The notices shown are those of the requiring clubs that are ready, and the file mode counts
+     * their teams. The family's submission accepts every one of them; a club's own upload accepts its own clubs, and
+     * needs the family's acceptance first when a certificate exists. Where the child needs no file (docs/sportorvosi-jogszeruseg.md, Bizonyítási mód) the row is
      * current at once and nothing is uploaded; the storage does not matter. Where one of its ON teams asks for the
      * redacted copy, the row is pending until {@link #complete} checked the uploaded file.
      */
@@ -178,7 +161,7 @@ public class MedicalCertificateService {
         PlayerProfile profile = loadProfile(profileId);
         MedicalSubmitterRole role = medicalAccess.submitterRole(actor, profile).orElseThrow(MedicalCertificateService::forbidden);
         requireRequired(profileId);
-        List<Club> clubs = recipients(profileId, actor, role);
+        List<Club> clubs = medicalRequirement.readyRequiringClubs(profileId);
         requireAnyClub(clubs);
         if (request == null || !Boolean.TRUE.equals(request.acknowledged())) {
             throw new BadRequestException("error.medical.acknowledgement_required", new Object[0],
@@ -200,19 +183,16 @@ public class MedicalCertificateService {
 
         playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
         Instant now = clock.instant();
-        try {
-            requireNoPastReplacement(profileId, result, request.validUntil());
-            if (role == MedicalSubmitterRole.COACH) {
-                requireMayReplaceFile(profileId, result, request.validUntil());
-            }
-        } catch (BadRequestException | ConflictException refused) {
-            throw seesCurrent(profileId, actor, role) ? refused : entryNotPossible();
+        requireClubMayEnter(profileId, actor, role);
+        requireNoPastReplacement(profileId, result, request.validUntil());
+        if (role == MedicalSubmitterRole.COACH) {
+            requireMayReplaceFile(profileId, result, request.validUntil());
         }
+        recordAcceptances(profileId, acceptingClubs(profileId, actor, role, clubs), actor, now, !isClubRole(role));
 
         if (!fileRequired) {
             MedicalCertificate certificate = newRow(profileId, result, request.validUntil(), actor, role, now,
                     MedicalCertificate.Evidence.DATE_ONLY, MedicalCertificate.ACKNOWLEDGEMENT_DATE);
-            certificate.setClubIds(clubIds(clubs));
             makeCurrent(certificate, now);
             auditEventService.record(
                     "MEDICAL_CERTIFICATE_SUBMITTED",
@@ -242,7 +222,6 @@ public class MedicalCertificateService {
 
         MedicalCertificate certificate = newRow(profileId, result, request.validUntil(), actor, role, now,
                 MedicalCertificate.Evidence.FILE, MedicalCertificate.ACKNOWLEDGEMENT_FILE);
-        certificate.setClubIds(clubIds(clubs));
         certificate.setObjectKey(MedicalFileStore.objectKey(profileId, certificate.getId()));
         certificate.setContentType(request.contentType());
         certificate.setSizeBytes(request.sizeBytes());
@@ -272,15 +251,10 @@ public class MedicalCertificateService {
 
     /**
      * Supersedes the current row and makes this one current. The old row is flushed first, or the partial unique
-     * index sees two current rows; its file is deleted after the commit. The new row is also meant for every club the
-     * old one was (docs/funkciok/sportorvosi/sportorvosi-klubhoz-kotes.md, Megvalósítás): a newer certificate, a ban
-     * above all, reaches each club that saw the child's certificate, and no club loses it because another one entered.
+     * index sees two current rows; its file is deleted after the commit.
      */
     private void makeCurrent(MedicalCertificate certificate, Instant now) {
         certificateRepository.findCurrentByProfileId(certificate.getPlayerProfileId()).ifPresent(old -> {
-            Set<UUID> clubs = new LinkedHashSet<>(certificate.getClubIds());
-            clubs.addAll(old.getClubIds());
-            certificate.setClubIds(new ArrayList<>(clubs));
             String oldKey = old.getObjectKey();
             old.setSupersededAt(now);
             old.setObjectKey(null);
@@ -374,12 +348,11 @@ public class MedicalCertificateService {
                 case "validation.medical.valid_until_past_replace" -> "An expired certificate cannot replace one that is still valid.";
                 case "error.medical.replace_too_early" -> "The uploaded certificate is valid for more than 30 days. The parent or the club admin can replace it.";
                 case "error.medical.replace_not_later" -> "The new date must be later than the date of the current certificate.";
-                case ENTRY_NOT_POSSIBLE -> ENTRY_NOT_POSSIBLE_TEXT;
                 default -> "The uploaded file does not match the declared type or size.";
             };
             throw new BadRequestException(outcome.rejectionCode(), new Object[0], fallback);
         }
-        return readOnly.execute(status -> buildStatus(loadProfile(profileId), actor));
+        return readOnly.execute(status -> statusFor(loadProfile(profileId), actor));
     }
 
     private CompleteOutcome completeInTransaction(UUID profileId, UUID certificateId, User actor) {
@@ -392,12 +365,9 @@ public class MedicalCertificateService {
                         "Medical certificate upload not found."));
         MedicalSubmitterRole role = medicalAccess.submitterRole(actor, profile).orElseThrow(MedicalCertificateService::forbidden);
         requireRequired(profileId);
-        // A club that is no longer ready (a withdrawn agreement, a removed notice) drops out here. None can join: the
-        // submitter was not shown its notice; that is what the share is for.
-        Set<UUID> recipients = new LinkedHashSet<>(certificate.getClubIds());
-        List<Club> clubs = medicalRequirement.readyRequiringClubs(profileId).stream()
-                .filter(club -> recipients.contains(club.getId()))
-                .toList();
+        // The clubs ready now: one that stopped being ready since the upload started (a withdrawn agreement, a removed
+        // notice) does not see the row, one that became ready does.
+        List<Club> clubs = medicalRequirement.readyRequiringClubs(profileId);
         requireAnyClub(clubs);
 
         // Past the TTL the row counts as stale everywhere else (submit and the cleanup delete it), so it cannot turn current here.
@@ -418,9 +388,6 @@ public class MedicalCertificateService {
         // The current row may have changed in the up to 20 minutes since submit checked it. Turning this row current
         // supersedes that row and deletes its file, so the rules run again here, under the profile lock.
         String refusal = replacementRefusal(profileId, certificate, role);
-        if (refusal != null && !seesCurrent(profileId, actor, role)) {
-            refusal = ENTRY_NOT_POSSIBLE;
-        }
         if (refusal != null) {
             String refusedKey = certificate.getObjectKey();
             certificateRepository.delete(certificate);
@@ -448,7 +415,6 @@ public class MedicalCertificateService {
             return CompleteOutcome.rejected(key, "error.medical.file_mismatch");
         }
 
-        certificate.setClubIds(clubIds(clubs));
         makeCurrent(certificate, clock.instant());
         auditEventService.record(
                 "MEDICAL_CERTIFICATE_SUBMITTED",
@@ -527,21 +493,10 @@ public class MedicalCertificateService {
     public void withdraw(UUID profileId, UUID certificateId, User actor) {
         requireActor(actor);
         PlayerProfile profile = loadProfile(profileId);
-        if (!medicalAccess.isParent(actor, profileId) && !medicalAccess.isAdultLinkedPlayer(actor, profile)) {
-            // A club admin withdraws only a row its club sees.
-            MedicalCertificate row = certificateRepository.findById(certificateId)
-                    .filter(found -> profileId.equals(found.getPlayerProfileId()))
-                    .orElse(null);
-            boolean clubAdmin = row != null ? medicalAccess.isClubAdminSeeing(actor, profileId, row)
-                    : medicalAccess.isClubAdminRequiringProfile(actor, profileId);
-            if (!clubAdmin) {
-                throw forbidden();
-            }
+        if (!medicalAccess.isParent(actor, profileId) && !medicalAccess.isAdultLinkedPlayer(actor, profile)
+                && !medicalAccess.isClubAdminSeeing(actor, profileId)) {
+            throw forbidden();
         }
-        withdrawCurrent(profileId, certificateId, actor, "MEDICAL_CERTIFICATE_WITHDRAWN");
-    }
-
-    private MedicalCertificate withdrawCurrent(UUID profileId, UUID certificateId, User actor, String eventType) {
         playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
         MedicalCertificate certificate = certificateRepository.findById(certificateId)
                 .filter(found -> profileId.equals(found.getPlayerProfileId()))
@@ -553,13 +508,12 @@ public class MedicalCertificateService {
         certificateRepository.save(certificate);
         fileStore.deleteAfterCommit(key, certificate.getId());
         auditEventService.record(
-                eventType,
+                "MEDICAL_CERTIFICATE_WITHDRAWN",
                 actor.getId(),
                 "MEDICAL_CERTIFICATE",
                 certificate.getId().toString(),
                 "profileId=" + profileId);
         log.info("Withdrew medical certificate {} of profile {}", certificate.getId(), profileId);
-        return certificate;
     }
 
     @Transactional(readOnly = true)
@@ -570,10 +524,9 @@ public class MedicalCertificateService {
                 .filter(row -> profileId.equals(row.getPlayerProfileId()))
                 .filter(MedicalCertificate::isCurrent)
                 .filter(row -> row.getObjectKey() != null);
-        // In the grace only those who may also withdraw the file open it: no coach, club admin or minor player. A club
-        // opens only a row it sees.
+        // In the grace only those who may also withdraw the file open it: no coach, club admin or minor player.
         boolean allowed = !medicalRequirement.isRequired(profileId) ? managesLeftover(actor, profile)
-                : found.isPresent() ? canOpenFile(actor, profile, found.get()) : canOpenAnyFile(actor, profile);
+                : canOpenFile(actor, profile);
         if (!allowed) {
             throw forbidden();
         }
@@ -594,7 +547,7 @@ public class MedicalCertificateService {
     @Transactional(readOnly = true)
     public MedicalStatusResponse getStatus(UUID profileId, User actor) {
         requireActor(actor);
-        return buildStatus(loadProfile(profileId), actor);
+        return statusFor(loadProfile(profileId), actor);
     }
 
     @Transactional(readOnly = true)
@@ -610,137 +563,12 @@ public class MedicalCertificateService {
         }
         boolean adult = !medicalAccess.isMinor(profile);
         MedicalStatusResponse status = adult || profile.isCanUploadMedical()
-                ? fullStatus(profile, true, null, true, null) : readOnlyStatus(profile);
-        return withClublessAccesses(status, profile.getId(), adult).toBuilder()
+                ? fullStatus(profile, true, true, true) : readOnlyStatus(profile);
+        return status.toBuilder()
                 .profileId(profile.getId())
                 .adult(adult)
                 .parentAccessAllowed(adult ? profile.isMedicalParentAccessAllowed() : null)
                 .build();
-    }
-
-    /**
-     * {@link #statusFor}, plus the platform admin's accesses that no club sees: to the parent of a minor (or of an adult
-     * who allowed it), and to the adult player. The parent also learns whether the state is unread for it.
-     */
-    private MedicalStatusResponse buildStatus(PlayerProfile profile, User actor) {
-        MedicalStatusResponse status = statusFor(profile, actor);
-        boolean parent = medicalAccess.isParent(actor, profile.getId());
-        if (!parent && !medicalAccess.isAdultLinkedPlayer(actor, profile)) {
-            return status;
-        }
-        status = withClublessAccesses(status, profile.getId(), true);
-        if (!parent || !status.required()) {
-            return status;
-        }
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profile.getId()).orElse(null);
-        MedicalParentSeen seen = parentSeenRepository.findById(new MedicalParentSeenId(profile.getId(), actor.getId())).orElse(null);
-        List<MedicalAdminAccess> clubless = adminAccessRepository.findWithoutClubByProfileId(profile.getId());
-        return status.toBuilder().unseen(isUnseen(actor.getId(), current, seen, clubless)).build();
-    }
-
-    private MedicalStatusResponse withClublessAccesses(MedicalStatusResponse status, UUID profileId, boolean shown) {
-        if (!shown) {
-            return status;
-        }
-        List<MedicalAdminAccessItem> unseenByClubs = adminAccessRepository.findWithoutClubByProfileId(profileId).stream()
-                .map(row -> new MedicalAdminAccessItem(null, row.getCreatedAt(), null, null, null, row.getAction().name(), row.getReason()))
-                .toList();
-        return unseenByClubs.isEmpty() ? status : status.withAdminAccesses(unseenByClubs);
-    }
-
-    /**
-     * Unread for this parent: the current row came from someone else and the parent has not looked at this row yet,
-     * a verifier corrected its date since the last look, or a break-glass access shown to the parent is newer than the
-     * last look. Without a current row there is
-     * nothing to acknowledge, so nothing is unread.
-     */
-    static boolean isUnseen(UUID parentId, MedicalCertificate current, MedicalParentSeen seen, List<MedicalAdminAccess> clubless) {
-        if (current == null) {
-            return false;
-        }
-        boolean newRow = !parentId.equals(current.getSubmittedByUserId())
-                && (seen == null || !current.getId().equals(seen.getCertificateId()));
-        Instant seenAt = seen != null ? seen.getSeenAt() : null;
-        boolean newAccess = clubless.stream().anyMatch(access -> seenAt == null || access.getCreatedAt().isAfter(seenAt));
-        boolean newCorrection = current.getDateCorrectedAt() != null
-                && (seenAt == null || current.getDateCorrectedAt().isAfter(seenAt));
-        return newRow || newAccess || newCorrection;
-    }
-
-    /**
-     * The parent opened the child's profile and saw the current certificate. A separate POST, because the reading GET
-     * does not write. Only the current row can be acknowledged.
-     */
-    @Transactional
-    public void markSeen(UUID profileId, UUID certificateId, User actor) {
-        requireActor(actor);
-        loadProfile(profileId);
-        if (!medicalAccess.isParent(actor, profileId)) {
-            throw forbidden();
-        }
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElse(null);
-        if (current == null || !current.getId().equals(certificateId)) {
-            throw new ConflictException("error.medical.not_current", new Object[0], "This is not the current medical certificate.");
-        }
-        MedicalParentSeenId id = new MedicalParentSeenId(profileId, actor.getId());
-        MedicalParentSeen seen = parentSeenRepository.findById(id).orElseGet(() -> {
-            MedicalParentSeen created = new MedicalParentSeen();
-            created.setId(id);
-            return created;
-        });
-        seen.setCertificateId(certificateId);
-        seen.setSeenAt(clock.instant());
-        parentSeenRepository.save(seen);
-    }
-
-    /**
-     * The parent (or the adult player, or the child with the upload right) gives the current certificate to one more
-     * club that requires it and is ready, after accepting that club's notice (docs/funkciok/sportorvosi/
-     * sportorvosi-klubhoz-kotes.md, Megosztás). Nothing is uploaded again: the result, the date and the verification
-     * stay. A club cannot share: the data is the family's to give. A club that asks for the redacted copy gets only a
-     * row with a file; for a date-only row a new submission is needed.
-     */
-    @Transactional
-    public MedicalStatusResponse share(UUID profileId, UUID certificateId, MedicalShareRequest request, User actor) {
-        requireActor(actor);
-        PlayerProfile profile = loadProfile(profileId);
-        if (!medicalAccess.canShare(actor, profile)) {
-            throw forbidden();
-        }
-        playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId)
-                .filter(row -> row.getId().equals(certificateId))
-                .orElseThrow(() -> new ConflictException("error.medical.not_current", new Object[0],
-                        "This is not the current medical certificate."));
-        UUID clubId = request != null ? request.clubId() : null;
-        Club club = clubId == null ? null : medicalRequirement.readyRequiringClubs(profileId).stream()
-                .filter(candidate -> candidate.getId().equals(clubId))
-                .findFirst()
-                .orElse(null);
-        if (club == null || current.getClubIds().contains(clubId)) {
-            throw new ConflictException("error.medical.share_not_available", new Object[0],
-                    "The certificate cannot be shared with this club.");
-        }
-        if (!current.hasFile() && medicalRequirement.asksForFile(profileId, clubId)) {
-            throw new ConflictException("error.medical.share_needs_file", new Object[0],
-                    "This club asks for the redacted copy. Submit a new certificate with the file.");
-        }
-        if (!Boolean.TRUE.equals(request.acknowledged())) {
-            throw new BadRequestException("error.medical.acknowledgement_required", new Object[0],
-                    "Confirm the club's notice before sharing.");
-        }
-        List<UUID> clubIds = new ArrayList<>(current.getClubIds());
-        clubIds.add(clubId);
-        current.setClubIds(clubIds);
-        certificateRepository.save(current);
-        auditEventService.record(
-                "MEDICAL_CERTIFICATE_SHARED",
-                actor.getId(),
-                "MEDICAL_CERTIFICATE",
-                current.getId().toString(),
-                "profileId=" + profileId + ",clubId=" + clubId + ",notice=" + noticeVersions(List.of(club)));
-        log.info("Shared medical certificate {} of profile {} with club {}", current.getId(), profileId, clubId);
-        return buildStatus(profile, actor);
     }
 
     private MedicalStatusResponse statusFor(PlayerProfile profile, User actor) {
@@ -762,18 +590,11 @@ public class MedicalCertificateService {
         if (datesOnly) {
             return coachStatus(profileId, actor);
         }
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElse(null);
         if (owner) {
-            return fullStatus(profile, current == null || canOpenFile(actor, profile, current), null, true, null);
+            return fullStatus(profile, canOpenFile(actor, profile), true, true);
         }
-        // A club admin sees only the rows meant for a club it runs that is ready; otherwise the child is MISSING
-        // there, without history. Worked out once, not per row.
-        Set<UUID> adminClubs = new LinkedHashSet<>(medicalAccess.clubAdminClubsFor(actor, profileId));
-        adminClubs.retainAll(medicalRequirement.readyRequiringClubIds(profileId));
-        Predicate<MedicalCertificate> seen = row -> row.getClubIds().stream().anyMatch(adminClubs::contains);
-        boolean fileVisible = current != null && seen.test(current) && canOpenFile(actor, profile, current);
-        // Its own entry goes only to its own clubs, so the form shows their notices and file mode.
-        return fullStatus(profile, fileVisible, seen, false, medicalAccess.actorClubsFor(actor, profileId));
+        // A club admin whose club the family has not accepted yet may enter a certificate, but sees none.
+        return fullStatus(profile, canOpenFile(actor, profile), false, medicalAccess.isClubAdminSeeing(actor, profileId), actor);
     }
 
     /** The parent and the adult player: the only ones who reach the file left over in the 30-day grace. */
@@ -795,17 +616,17 @@ public class MedicalCertificateService {
 
     /**
      * The coach's narrow state: the light, the result and the verification, no submitter, history or notices. The
-     * certificate id and the file flag only where the club lets this coach open the file.
+     * certificate id and the file flag only where the club lets this coach open the file. Before the family accepted
+     * the coach's club, nothing of the certificate.
      */
     private MedicalStatusResponse coachStatus(UUID profileId, User actor) {
-        // A row the coach's club does not see is MISSING here.
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId)
-                .filter(row -> medicalAccess.isCoachSeeing(actor, profileId, row))
-                .orElse(null);
+        boolean sees = medicalAccess.isCoachSeeing(actor, profileId);
+        MedicalCertificate current = sees ? certificateRepository.findCurrentByProfileId(profileId).orElse(null) : null;
         MedicalStatus status = statusOf(current);
         User verifier = current != null && current.getVerifiedByUserId() != null
                 ? userRepository.findById(current.getVerifiedByUserId()).orElse(null) : null;
-        boolean fileAccess = current != null && medicalAccess.isCoachWithFileAccessSeeing(actor, profileId, current);
+        boolean fileAccess = current != null && medicalAccess.isCoachWithFileAccess(actor, profileId);
+        Set<UUID> readyClubs = medicalRequirement.readyRequiringClubIds(profileId);
         return MedicalStatusResponse.builder()
                 .required(true)
                 .status(status.status().name())
@@ -816,8 +637,7 @@ public class MedicalCertificateService {
                 .daysRemaining(status.daysRemaining())
                 .certificateId(fileAccess ? current.getId() : null)
                 .hasFile(fileAccess ? current.hasFile() : null)
-                // The coach's own upload goes to its own clubs only, so only their teams decide the file mode.
-                .fileRequired(medicalRequirement.fileRequiredFor(profileId, ownReadyClubs(actor, profileId)))
+                .fileRequired(medicalRequirement.fileRequiredFor(profileId, readyClubs))
                 .verified(current != null && current.isVerified())
                 .verifiedAt(current != null ? current.getVerifiedAt() : null)
                 .verifiedByFirstName(verifier != null ? verifier.getFirstName() : null)
@@ -825,36 +645,24 @@ public class MedicalCertificateService {
                 .verifiedByRole(current != null && current.getVerifiedByRole() != null ? current.getVerifiedByRole().name() : null)
                 .verificationMethod(current != null && current.getVerificationMethod() != null ? current.getVerificationMethod().name() : null)
                 .coachFileAccess(fileAccess)
-                .submissionOpen(!ownReadyClubs(actor, profileId).isEmpty())
+                .acceptancePending(!sees)
+                .entryAllowed(clubMayEnter(profileId, sees))
+                .submissionOpen(!readyClubs.isEmpty())
+                .verifyMethod(current != null && !current.isVerified()
+                        ? verificationMethodFor(profileId, current, actor).name() : null)
                 .build();
-    }
-
-    /** The requiring, ready clubs this club admin or coach acts through: where its own entry goes. */
-    private Set<UUID> ownReadyClubs(User actor, UUID profileId) {
-        Set<UUID> own = new LinkedHashSet<>(medicalAccess.actorClubsFor(actor, profileId));
-        own.retainAll(medicalRequirement.readyRequiringClubIds(profileId));
-        return own;
     }
 
     /** The child's own state without the upload right: everything it may know, but nothing that targets the file. */
     private MedicalStatusResponse readOnlyStatus(PlayerProfile profile) {
-        return fullStatus(profile, false, null, true, null).toBuilder().certificateId(null).hasFile(null).canUploadMedical(false)
-                .shareableClubs(null).build();
+        return fullStatus(profile, false, true, true).toBuilder().certificateId(null).hasFile(null).canUploadMedical(false).build();
     }
 
     /**
-     * The parent, the club admin of a club that sees this row and asks for the file, the coach where that club allows
-     * it, and the child with the upload right.
+     * The parent, the club admin of a ready, accepted club that asks for the file, the coach where that club allows it,
+     * and the child with the upload right.
      */
-    private boolean canOpenFile(User actor, PlayerProfile profile, MedicalCertificate row) {
-        return medicalAccess.isParent(actor, profile.getId())
-                || medicalAccess.isClubAdminSeeingFile(actor, profile.getId(), row)
-                || medicalAccess.isCoachWithFileAccessSeeing(actor, profile.getId(), row)
-                || medicalAccess.isUploadingPlayer(actor, profile);
-    }
-
-    /** {@link #canOpenFile} without a row to open: who could open one, so a wrong id is a 404 for them, a 403 for others. */
-    private boolean canOpenAnyFile(User actor, PlayerProfile profile) {
+    private boolean canOpenFile(User actor, PlayerProfile profile) {
         return medicalAccess.isParent(actor, profile.getId())
                 || medicalAccess.isClubAdminRequiringFile(actor, profile.getId())
                 || medicalAccess.isCoachWithFileAccess(actor, profile.getId())
@@ -874,17 +682,20 @@ public class MedicalCertificateService {
 
     /**
      * {@code fileVisible}: the caller may open the file, so {@code hasFile} tells it whether there is one to open.
-     * {@code seen}: the rows the caller sees, or null for all (the parent, the child's own account). {@code owner}: the
-     * parent or the child's own account, who also learn which clubs see the row and with which it can still be shared.
-     * {@code submitsTo}: the clubs the caller's own submission may go to (a club admin's own clubs), or null for every
-     * ready club (the parent and the child); the notices, the file mode and {@code submissionOpen} follow the ready ones.
+     * {@code owner}: the parent or the child's own account, who also see the history, which clubs see the certificate,
+     * and which clubs wait for their acceptance. A club sees no history, and with {@code sees} false (its notice not
+     * accepted yet) not the certificate either. The notices, the file mode and {@code submissionOpen} follow the ready
+     * requiring clubs.
      */
-    private MedicalStatusResponse fullStatus(PlayerProfile profile, boolean fileVisible, Predicate<MedicalCertificate> seen,
-                                             boolean owner, Set<UUID> submitsTo) {
+    private MedicalStatusResponse fullStatus(PlayerProfile profile, boolean fileVisible, boolean owner, boolean sees) {
+        return fullStatus(profile, fileVisible, owner, sees, null);
+    }
+
+    /** {@code clubAdmin}: the caller when it is not the family, to tell which rejections its clubs may learn about. */
+    private MedicalStatusResponse fullStatus(PlayerProfile profile, boolean fileVisible, boolean owner, boolean sees, User clubAdmin) {
         UUID profileId = profile.getId();
-        Predicate<MedicalCertificate> visible = seen != null ? seen : row -> true;
-        Optional<MedicalCertificate> current = certificateRepository.findCurrentByProfileId(profileId).filter(visible);
-        List<MedicalCertificate> history = certificateRepository.findHistoryByProfileId(profileId).stream().filter(visible).toList();
+        Optional<MedicalCertificate> current = sees ? certificateRepository.findCurrentByProfileId(profileId) : Optional.empty();
+        List<MedicalCertificate> history = owner ? certificateRepository.findHistoryByProfileId(profileId) : List.of();
         List<UUID> userIds = new ArrayList<>();
         current.map(MedicalCertificate::getSubmittedByUserId).ifPresent(userIds::add);
         current.map(MedicalCertificate::getVerifiedByUserId).ifPresent(userIds::add);
@@ -894,21 +705,16 @@ public class MedicalCertificateService {
 
         LocalDate validUntil = current.map(MedicalCertificate::getValidUntil).orElse(null);
         MedicalStatus status = statusOf(current.orElse(null));
-        // The roster once: the ready clubs, the file mode, the coach's file access and the shareable clubs come from it.
+        // The roster once: the ready clubs, the file mode and the coach's file access come from it.
         List<Team> requiringTeams = medicalRequirement.requiringTeams(profileId);
         List<Club> readyClubs = medicalRequirement.readyClubsAmong(requiringTeams);
         Set<UUID> readyIds = new LinkedHashSet<>(clubIds(readyClubs));
-        // The caller's next submission goes to these clubs, so only their teams decide whether it needs the file.
-        List<Club> submitClubs = submitsTo == null ? readyClubs
-                : readyClubs.stream().filter(club -> submitsTo.contains(club.getId())).toList();
-        boolean fileRequired = medicalRequirement.fileRequiredAmong(requiringTeams, clubIds(submitClubs));
-        Set<UUID> recipients = current.map(row -> (Set<UUID>) new LinkedHashSet<>(row.getClubIds())).orElse(Set.of());
+        boolean fileRequired = medicalRequirement.fileRequiredAmong(requiringTeams, readyIds);
+        Set<UUID> accepted = owner ? medicalAccess.acceptedClubIds(profileId) : Set.of();
         User submittedBy = current.map(MedicalCertificate::getSubmittedByUserId).map(users::get).orElse(null);
         User verifiedBy = current.map(MedicalCertificate::getVerifiedByUserId).map(users::get).orElse(null);
-        // The clubs that see the current row, or without one the ready clubs: whose coach could open the file.
-        Set<UUID> fileClubs = current.isPresent() ? recipients.stream().filter(readyIds::contains).collect(Collectors.toSet()) : readyIds;
         boolean coachFileAccess = requiringTeams.stream().anyMatch(team -> MedicalRequirementService.asksForFile(team)
-                && team.getClub() != null && fileClubs.contains(team.getClub().getId()) && team.getClub().isMedicalCoachFileAccess());
+                && team.getClub() != null && readyIds.contains(team.getClub().getId()) && team.getClub().isMedicalCoachFileAccess());
         List<MedicalHistoryItemResponse> items = history.stream().map(row -> {
             User by = row.getSubmittedByUserId() == null ? null : users.get(row.getSubmittedByUserId());
             return new MedicalHistoryItemResponse(
@@ -924,8 +730,9 @@ public class MedicalCertificateService {
                     row.getRejectedAt());
         }).toList();
         // Shown until a new row replaces it: a rejection leaves no current row, and the newest history row tells why.
-        MedicalCertificate rejected = current.isEmpty() && !history.isEmpty() && history.get(0).getRejectedAt() != null
-                ? history.get(0) : null;
+        // A club gets no history, but the club that sees the child still learns why it is MISSING, also right after
+        // its own reject.
+        MedicalCertificate rejected = rejectedRow(profileId, current, history, owner, sees, clubAdmin);
         return MedicalStatusResponse.builder()
                 .required(true)
                 .status(status.status().name())
@@ -942,7 +749,7 @@ public class MedicalCertificateService {
                 .submittedByRole(current.map(row -> row.getSubmittedByRole().name()).orElse(null))
                 .history(items)
                 .canUploadMedical(profile.isCanUploadMedical())
-                .notices(submitClubs.stream().map(MedicalCertificateService::noticeItem).toList())
+                .notices(readyClubs.stream().map(MedicalCertificateService::noticeItem).toList())
                 .fileRequired(fileRequired)
                 .fileRequestedNext(fileRequired && current.isPresent() && !current.get().hasFile())
                 .verified(current.map(MedicalCertificate::isVerified).orElse(false))
@@ -955,21 +762,37 @@ public class MedicalCertificateService {
                 .rejectionReason(rejected != null ? rejected.getRejectionReason().name() : null)
                 .rejectedAt(rejected != null ? rejected.getRejectedAt() : null)
                 .rejectedByRole(rejected != null ? rejected.getRejectedByRole().name() : null)
-                .dateCorrectedAt(current.map(MedicalCertificate::getDateCorrectedAt).orElse(null))
-                .dateCorrectedByRole(current.map(MedicalCertificate::getDateCorrectedByRole).map(Enum::name).orElse(null))
-                .originalValidUntil(current.map(MedicalCertificate::getOriginalValidUntil).orElse(null))
-                .sharedWith(owner && current.isPresent() ? readyClubs.stream()
-                        .filter(club -> recipients.contains(club.getId()))
-                        .map(club -> new MedicalClubItem(club.getId(), club.getName()))
-                        .toList() : null)
-                .shareableClubs(owner && current.isPresent() ? readyClubs.stream()
-                        .filter(club -> !recipients.contains(club.getId()))
-                        .map(club -> new MedicalShareableClubItem(club.getId(), club.getName(), club.getMedicalLegalBasis(),
-                                MedicalSettingsService.noticeKind(club),
-                                !current.get().hasFile() && medicalRequirement.asksForFileAmong(requiringTeams, club.getId())))
-                        .toList() : null)
-                .submissionOpen(!submitClubs.isEmpty())
+                .seenBy(owner && current.isPresent() ? readyClubs.stream()
+                        .filter(club -> accepted.contains(club.getId())).map(MedicalCertificateService::noticeItem).toList() : null)
+                .clubsAwaitingAcceptance(owner ? readyClubs.stream()
+                        .filter(club -> !accepted.contains(club.getId())).map(MedicalCertificateService::noticeItem).toList() : null)
+                .acceptancePending(owner ? null : !sees)
+                .entryAllowed(owner ? null : clubMayEnter(profileId, sees))
+                .submissionOpen(!readyClubs.isEmpty())
                 .build();
+    }
+
+    /**
+     * The rejected newest history row while there is no current row; for a club read on its own, as it gets no history.
+     * A club learns about a rejection only if one of its clubs was accepted by then, so it saw the rejected certificate:
+     * a club the family accepts later learns nothing of a paper it never saw.
+     */
+    private MedicalCertificate rejectedRow(UUID profileId, Optional<MedicalCertificate> current, List<MedicalCertificate> history,
+                                           boolean owner, boolean sees, User clubAdmin) {
+        if (current.isPresent() || !sees) {
+            return null;
+        }
+        if (owner) {
+            return history.stream().findFirst().filter(row -> row.getRejectedAt() != null).orElse(null);
+        }
+        MedicalCertificate row = certificateRepository.findLatestHistoryByProfileId(profileId)
+                .filter(candidate -> candidate.getRejectedAt() != null).orElse(null);
+        if (row == null || clubAdmin == null) {
+            return null;
+        }
+        Set<UUID> clubs = medicalAccess.clubAdminClubsFor(clubAdmin, profileId);
+        Instant acceptedSince = clubs.isEmpty() ? null : acceptanceRepository.findEarliestAcceptedAt(profileId, clubs);
+        return acceptedSince != null && !acceptedSince.isAfter(row.getRejectedAt()) ? row : null;
     }
 
     private static MedicalNoticeItem noticeItem(Club club) {
@@ -978,10 +801,10 @@ public class MedicalCertificateService {
 
     /**
      * The light for each child of a parent's list, in a few batched queries. An adult child who did not allow it shows
-     * nothing but {@code adultManaged}. {@code parent} may be null: then nothing is unread.
+     * nothing but {@code adultManaged}.
      */
     @Transactional(readOnly = true)
-    public Map<UUID, ChildMedical> childSummaries(Collection<PlayerProfile> children, User parent) {
+    public Map<UUID, ChildMedical> childSummaries(Collection<PlayerProfile> children) {
         if (children == null || children.isEmpty()) {
             return Map.of();
         }
@@ -1004,33 +827,25 @@ public class MedicalCertificateService {
         Map<UUID, MedicalCertificate> current = required.isEmpty() ? Map.of()
                 : certificateRepository.findCurrentByProfileIdIn(required).stream()
                         .collect(Collectors.toMap(MedicalCertificate::getPlayerProfileId, Function.identity(), (left, right) -> left));
-        Map<UUID, MedicalParentSeen> seen = parent == null || required.isEmpty() ? Map.of()
-                : parentSeenRepository.findByParentAndProfileIdIn(parent.getId(), required).stream()
-                        .collect(Collectors.toMap(row -> row.getId().getPlayerProfileId(), Function.identity()));
-        Map<UUID, List<MedicalAdminAccess>> clubless = parent == null || required.isEmpty() ? Map.of()
-                : adminAccessRepository.findWithoutClubByProfileIdIn(required).stream()
-                        .collect(Collectors.groupingBy(MedicalAdminAccess::getPlayerProfileId));
         for (UUID profileId : profileIds) {
             if (!required.contains(profileId)) {
-                result.put(profileId, new ChildMedical(false, null, null, null, null, null, null, null, false, false));
+                result.put(profileId, new ChildMedical(false, null, null, null, null, null, null, null, false));
                 continue;
             }
             MedicalCertificate row = current.get(profileId);
             MedicalStatus status = statusOf(row);
-            boolean unseen = parent != null
-                    && isUnseen(parent.getId(), row, seen.get(profileId), clubless.getOrDefault(profileId, List.of()));
             result.put(profileId, new ChildMedical(true, status.status().name(), resultName(row), status.resultAllowsTraining(),
                     status.resultAllowsCompeting(), row != null ? row.getValidUntil() : null, status.daysRemaining(),
-                    row != null && row.isVerified(), unseen, false));
+                    row != null && row.isVerified(), false));
         }
         return result;
     }
 
     public record ChildMedical(boolean required, String status, String result, Boolean resultAllowsTraining,
                                Boolean resultAllowsCompeting, LocalDate validUntil, Integer daysRemaining, Boolean verified,
-                               boolean unseen, boolean adultManaged) {
+                               boolean adultManaged) {
         static ChildMedical forAdult() {
-            return new ChildMedical(false, null, null, null, null, null, null, null, false, true);
+            return new ChildMedical(false, null, null, null, null, null, null, null, true);
         }
     }
 
@@ -1052,11 +867,11 @@ public class MedicalCertificateService {
             return new TeamMedicalStatusResponse(false, mode, evidence, List.of());
         }
         List<UUID> profileIds = teamRosterRepository.findProfileIdsByTeamId(teamId);
-        // Only the rows meant for this team's club, while it is ready; the others are MISSING here.
+        // A club that is not ready sees no certificate, and a ready one only the children whose family accepted it.
         boolean clubReady = team.getClub() != null && compliance.isClubReady(team.getClub());
-        Map<UUID, MedicalCertificate> current = profileIds.isEmpty() || !clubReady ? Map.of()
-                : certificateRepository.findCurrentByProfileIdIn(profileIds).stream()
-                        .filter(row -> row.getClubIds().contains(clubId))
+        Set<UUID> accepted = profileIds.isEmpty() || !clubReady ? Set.of() : acceptanceRepository.findAcceptedProfileIds(clubId, profileIds);
+        Map<UUID, MedicalCertificate> current = accepted.isEmpty() ? Map.of()
+                : certificateRepository.findCurrentByProfileIdIn(accepted).stream()
                         .collect(Collectors.toMap(MedicalCertificate::getPlayerProfileId, Function.identity(), (left, right) -> left));
         List<TeamMedicalStatusItem> items = profileIds.stream().map(profileId -> {
             MedicalCertificate row = current.get(profileId);
@@ -1083,7 +898,7 @@ public class MedicalCertificateService {
         playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
         MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElseThrow(MedicalCertificateService::notCurrent);
         MedicalCertificate.VerificationMethod rowMethod = verificationMethodFor(profileId, current, actor);
-        MedicalSubmitterRole role = verifierRole(actor, profileId, rowMethod, current).orElseThrow(MedicalCertificateService::forbidden);
+        MedicalSubmitterRole role = verifierRole(actor, profileId, rowMethod).orElseThrow(MedicalCertificateService::forbidden);
         if (request == null || parseMethod(request.method()) != rowMethod) {
             throw new BadRequestException("error.medical.verification_method", new Object[0],
                     "This certificate is verified " + (rowMethod == MedicalCertificate.VerificationMethod.FILE
@@ -1094,7 +909,7 @@ public class MedicalCertificateService {
                     "This certificate has no result. Enter it again in person, or ask for a new submission.");
         }
         if (current.isVerified()) {
-            return buildStatus(profile, actor);
+            return statusFor(profile, actor);
         }
         if (!current.getResult().name().equalsIgnoreCase(String.valueOf(request.result()).trim())
                 || !Objects.equals(current.getValidUntil(), request.validUntil())) {
@@ -1117,7 +932,7 @@ public class MedicalCertificateService {
                 current.getId().toString(),
                 "profileId=" + profileId + ",method=" + rowMethod);
         log.info("Verified medical certificate {} of profile {} ({})", current.getId(), profileId, rowMethod);
-        return buildStatus(profile, actor);
+        return statusFor(profile, actor);
     }
 
     /**
@@ -1131,7 +946,7 @@ public class MedicalCertificateService {
         playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
         MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElseThrow(MedicalCertificateService::notCurrent);
         MedicalCertificate.VerificationMethod rowMethod = verificationMethodFor(profileId, current, actor);
-        MedicalSubmitterRole role = verifierRole(actor, profileId, rowMethod, current).orElseThrow(MedicalCertificateService::forbidden);
+        MedicalSubmitterRole role = verifierRole(actor, profileId, rowMethod).orElseThrow(MedicalCertificateService::forbidden);
         if (request == null) {
             throw rejectionReasonInvalid();
         }
@@ -1154,60 +969,10 @@ public class MedicalCertificateService {
                 current.getId().toString(),
                 "profileId=" + profileId + ",method=" + rowMethod + ",reason=" + reason);
         log.info("Rejected medical certificate {} of profile {} ({})", current.getId(), profileId, reason);
-        return buildStatus(profile, actor);
+        return statusFor(profile, actor);
     }
 
-    /**
-     * The result is right, only the date was mistyped: the verifier corrects it from the paper in front of them, which
-     * also verifies the row. The first entered date stays, and the parent is told.
-     */
-    @Transactional
-    public MedicalStatusResponse correctDate(UUID profileId, MedicalDateCorrectionRequest request, User actor) {
-        requireActor(actor);
-        PlayerProfile profile = loadProfile(profileId);
-        playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElseThrow(MedicalCertificateService::notCurrent);
-        MedicalCertificate.VerificationMethod rowMethod = verificationMethodFor(profileId, current, actor);
-        MedicalSubmitterRole role = verifierRole(actor, profileId, rowMethod, current).orElseThrow(MedicalCertificateService::forbidden);
-        if (request == null || request.correctedValidUntil() == null) {
-            throw new BadRequestException("validation.medical.valid_until", new Object[0], "The date is required.");
-        }
-        if (current.getResult() == null) {
-            throw new ConflictException("error.medical.result_missing", new Object[0],
-                    "This certificate has no result. Enter it again in person, or ask for a new submission.");
-        }
-        if (!current.getResult().hasDate()) {
-            throw new BadRequestException("validation.medical.valid_until_not_allowed", new Object[0],
-                    "This result has no date. Leave the date empty.");
-        }
-        requireReviewable(current, rowMethod, actor, request.method(), request.result(), request.validUntil());
-        if (request.correctedValidUntil().equals(current.getValidUntil())) {
-            throw new BadRequestException("error.medical.date_unchanged", new Object[0], "This is the date already entered.");
-        }
-        Instant now = clock.instant();
-        if (current.getOriginalValidUntil() == null) {
-            current.setOriginalValidUntil(current.getValidUntil());
-        }
-        current.setValidUntil(request.correctedValidUntil());
-        current.setDateCorrectedAt(now);
-        current.setDateCorrectedByUserId(actor.getId());
-        current.setDateCorrectedByRole(role);
-        current.setVerifiedAt(now);
-        current.setVerifiedByUserId(actor.getId());
-        current.setVerifiedByRole(role);
-        current.setVerificationMethod(rowMethod);
-        certificateRepository.save(current);
-        auditEventService.record(
-                "MEDICAL_CERTIFICATE_DATE_CORRECTED",
-                actor.getId(),
-                "MEDICAL_CERTIFICATE",
-                current.getId().toString(),
-                "profileId=" + profileId + ",method=" + rowMethod);
-        log.info("Corrected the date of medical certificate {} of profile {} ({})", current.getId(), profileId, rowMethod);
-        return buildStatus(profile, actor);
-    }
-
-    /** What rejecting and correcting ask of the caller, as verifying does: the right method, the row on the screen, the file opened. */
+    /** What rejecting asks of the caller, as verifying does: the right method, the row on the screen, the file opened. */
     private void requireReviewable(MedicalCertificate current, MedicalCertificate.VerificationMethod rowMethod, User actor,
                                    String method, String result, LocalDate validUntil) {
         if (parseMethod(method) != rowMethod) {
@@ -1217,7 +982,7 @@ public class MedicalCertificateService {
         }
         if (current.isVerified()) {
             throw new ConflictException("error.medical.already_verified", new Object[0],
-                    "This certificate is verified. Take the verification back first.");
+                    "This certificate is verified. A different paper needs a new submission.");
         }
         String shown = result == null || result.isBlank() ? null : result.trim().toUpperCase();
         if (!Objects.equals(resultName(current), shown) || !Objects.equals(current.getValidUntil(), validUntil)) {
@@ -1246,39 +1011,11 @@ public class MedicalCertificateService {
     }
 
     /**
-     * Takes back a wrong verification. The caller must be one who could verify the row by its stored method; a fresh
-     * opening of the file is not needed.
-     */
-    @Transactional
-    public void unverify(UUID profileId, User actor) {
-        requireActor(actor);
-        loadProfile(profileId);
-        playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElseThrow(MedicalCertificateService::notCurrent);
-        MedicalCertificate.VerificationMethod stored = current.getVerificationMethod() != null
-                ? current.getVerificationMethod() : verificationMethodFor(profileId, current, actor);
-        verifierRole(actor, profileId, stored, current).orElseThrow(MedicalCertificateService::forbidden);
-        if (!current.isVerified()) {
-            return;
-        }
-        current.setVerifiedAt(null);
-        current.setVerifiedByUserId(null);
-        current.setVerifiedByRole(null);
-        current.setVerificationMethod(null);
-        certificateRepository.save(current);
-        auditEventService.record(
-                "MEDICAL_CERTIFICATE_UNVERIFIED",
-                actor.getId(),
-                "MEDICAL_CERTIFICATE",
-                current.getId().toString(),
-                "profileId=" + profileId + ",method=" + stored);
-    }
-
-    /**
      * A coach or a club admin enters the result and the date from the original paper shown in person, in the file mode
      * too: the row is current and verified at once by the same person, and the file stays asked for at the next
-     * submission. A current file is replaced only under {@link #requireMayReplaceFile}. The platform admin cannot:
-     * it never meets the child.
+     * submission. A current file is replaced only under {@link #requireMayReplaceFile}. The entry accepts the entering
+     * club: the paper was shown to it; while the family has not accepted it, it cannot replace an existing certificate.
+     * The platform admin cannot: it never meets the child.
      */
     @Transactional
     public MedicalStatusResponse submitInPerson(UUID profileId, MedicalInPersonRequest request, User actor) {
@@ -1290,9 +1027,7 @@ public class MedicalCertificateService {
             throw forbidden();
         }
         requireRequired(profileId);
-        // The entering club's own clubs; makeCurrent adds the clubs the replaced row was meant for. Any other club only
-        // through the parent's share.
-        List<Club> clubs = recipients(profileId, actor, role);
+        List<Club> clubs = medicalRequirement.readyRequiringClubs(profileId);
         requireAnyClub(clubs);
         if (request == null || !Boolean.TRUE.equals(request.seenOriginal())) {
             throw new BadRequestException("error.medical.seen_original_required", new Object[0],
@@ -1300,18 +1035,15 @@ public class MedicalCertificateService {
         }
         MedicalResult result = parseResult(request.result(), request.validUntil());
         playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
-        try {
-            requireNoPastReplacement(profileId, result, request.validUntil());
-            if (medicalRequirement.fileRequiredFor(profileId, medicalRequirement.readyRequiringClubIds(profileId))) {
-                requireMayReplaceFile(profileId, result, request.validUntil());
-            }
-        } catch (BadRequestException | ConflictException refused) {
-            throw seesCurrent(profileId, actor, role) ? refused : entryNotPossible();
+        requireClubMayEnter(profileId, actor, role);
+        requireNoPastReplacement(profileId, result, request.validUntil());
+        if (medicalRequirement.fileRequiredFor(profileId, clubIds(clubs))) {
+            requireMayReplaceFile(profileId, result, request.validUntil());
         }
         Instant now = clock.instant();
+        recordAcceptances(profileId, acceptingClubs(profileId, actor, role, clubs), actor, now, !isClubRole(role));
         MedicalCertificate certificate = newRow(profileId, result, request.validUntil(), actor, role, now,
                 MedicalCertificate.Evidence.DATE_ONLY, MedicalCertificate.ACKNOWLEDGEMENT_IN_PERSON);
-        certificate.setClubIds(clubIds(clubs));
         certificate.setVerifiedAt(now);
         certificate.setVerifiedByUserId(actor.getId());
         certificate.setVerifiedByRole(role);
@@ -1324,7 +1056,7 @@ public class MedicalCertificateService {
                 certificate.getId().toString(),
                 "profileId=" + profileId + ",evidence=DATE_ONLY,inPerson=true,notices=" + noticeVersions(clubs));
         log.info("Recorded medical certificate {} for profile {} in person", certificate.getId(), profileId);
-        return buildStatus(profile, actor);
+        return statusFor(profile, actor);
     }
 
     /**
@@ -1332,34 +1064,6 @@ public class MedicalCertificateService {
      * due: the file expires within {@link MedicalStatus#EXPIRING_WITHIN_DAYS} days and the new date is later. A negative
      * result goes through at any time, or a fresh ban could not be recorded while the old paper still looks valid.
      */
-    /**
-     * Whether the caller sees the current row it is about to replace. The parent and the child always do; a club admin
-     * or a coach only when the row is meant for one of its own ready clubs (or there is none).
-     */
-    private boolean seesCurrent(UUID profileId, User actor, MedicalSubmitterRole role) {
-        if (role != MedicalSubmitterRole.CLUB_ADMIN && role != MedicalSubmitterRole.COACH) {
-            return true;
-        }
-        MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).orElse(null);
-        if (current == null) {
-            return true;
-        }
-        Set<UUID> own = ownReadyClubs(actor, profileId);
-        return current.getClubIds().stream().anyMatch(own::contains);
-    }
-
-    static final String ENTRY_NOT_POSSIBLE = "error.medical.entry_not_possible";
-    private static final String ENTRY_NOT_POSSIBLE_TEXT =
-            "A certificate cannot be recorded for this player right now. Ask the parent to submit it or to share it with your club.";
-
-    /**
-     * A replacement rule refused, but the caller does not see the current row: the refusal names nothing of it (its
-     * date, its file), only that the entry is not possible now.
-     */
-    private static ConflictException entryNotPossible() {
-        return new ConflictException(ENTRY_NOT_POSSIBLE, new Object[0], ENTRY_NOT_POSSIBLE_TEXT);
-    }
-
     private void requireMayReplaceFile(UUID profileId, MedicalResult result, LocalDate validUntil) {
         MedicalCertificate current = certificateRepository.findCurrentByProfileId(profileId).filter(MedicalCertificate::hasFile).orElse(null);
         if (current == null || !result.isPositive() || current.getValidUntil() == null) {
@@ -1376,33 +1080,31 @@ public class MedicalCertificateService {
     }
 
     /**
-     * FILE where the row has a file and a club the caller verifies through asks for it: one of its own ready clubs that
-     * the row is meant for. ORIGINAL otherwise: a date-only row, a file removed by policy, or a caller whose club asks
+     * FILE where the row has a file and a club the caller verifies through asks for it: one of its own ready requiring
+     * clubs whose notice the family accepted, the same clubs {@link #verifierRole} checks. A club the family has not
+     * accepted sees nothing, so it does not decide the method. ORIGINAL otherwise: a date-only row, a file removed by policy, or a caller whose club asks
      * for the date only and so checks the paper. The coach's menu and the club tab choose the method the same way.
      */
     private MedicalCertificate.VerificationMethod verificationMethodFor(UUID profileId, MedicalCertificate row, User actor) {
         if (!row.hasFile()) {
             return MedicalCertificate.VerificationMethod.ORIGINAL;
         }
-        Set<UUID> clubs = ownReadyClubs(actor, profileId);
-        clubs.retainAll(row.getClubIds());
-        return medicalRequirement.fileRequiredFor(profileId, clubs)
+        return medicalRequirement.fileRequiredFor(profileId, medicalAccess.acceptedActorClubsFor(actor, profileId))
                 ? MedicalCertificate.VerificationMethod.FILE : MedicalCertificate.VerificationMethod.ORIGINAL;
     }
 
-    /** Who may verify this row by this method: only through a club that sees it. The club admin wins when both rules allow it. */
-    private Optional<MedicalSubmitterRole> verifierRole(User actor, UUID profileId, MedicalCertificate.VerificationMethod method,
-                                                        MedicalCertificate row) {
+    /** Who may verify by this method: through a ready, accepted requiring club. The club admin wins when both rules allow it. */
+    private Optional<MedicalSubmitterRole> verifierRole(User actor, UUID profileId, MedicalCertificate.VerificationMethod method) {
         if (method == MedicalCertificate.VerificationMethod.FILE) {
-            if (medicalAccess.isClubAdminSeeingFile(actor, profileId, row)) {
+            if (medicalAccess.isClubAdminRequiringFile(actor, profileId)) {
                 return Optional.of(MedicalSubmitterRole.CLUB_ADMIN);
             }
-            return medicalAccess.isCoachWithFileAccessSeeing(actor, profileId, row) ? Optional.of(MedicalSubmitterRole.COACH) : Optional.empty();
+            return medicalAccess.isCoachWithFileAccess(actor, profileId) ? Optional.of(MedicalSubmitterRole.COACH) : Optional.empty();
         }
-        if (medicalAccess.isClubAdminSeeing(actor, profileId, row)) {
+        if (medicalAccess.isClubAdminSeeing(actor, profileId)) {
             return Optional.of(MedicalSubmitterRole.CLUB_ADMIN);
         }
-        return medicalAccess.isCoachSeeing(actor, profileId, row) ? Optional.of(MedicalSubmitterRole.COACH) : Optional.empty();
+        return medicalAccess.isCoachSeeing(actor, profileId) ? Optional.of(MedicalSubmitterRole.COACH) : Optional.empty();
     }
 
     private static MedicalCertificate.VerificationMethod parseMethod(String raw) {
@@ -1454,12 +1156,16 @@ public class MedicalCertificateService {
         }
         Map<UUID, PlayerProfile> profiles = teamsOf.isEmpty() ? Map.of() : playerProfileRepository.findAllById(teamsOf.keySet()).stream()
                 .collect(Collectors.toMap(PlayerProfile::getId, Function.identity()));
-        // Only the rows meant for this club, while it is ready; the others are MISSING here.
+        // A club that is not ready sees no certificate, and a ready one only the children whose family accepted it.
         boolean clubReady = !onTeams.isEmpty() && compliance.isClubReady(onTeams.get(0).getClub());
-        Map<UUID, MedicalCertificate> current = teamsOf.isEmpty() || !clubReady ? Map.of()
+        Set<UUID> accepted = teamsOf.isEmpty() || !clubReady ? Set.of() : acceptanceRepository.findAcceptedProfileIds(clubId, teamsOf.keySet());
+        // One query for every child: the accepted ones' rows are shown, of the others only whether one exists, as the
+        // rule of requireClubMayEnter needs it (a first certificate may be entered, an existing one not replaced).
+        Map<UUID, MedicalCertificate> allCurrent = teamsOf.isEmpty() || !clubReady ? Map.of()
                 : certificateRepository.findCurrentByProfileIdIn(teamsOf.keySet()).stream()
-                        .filter(row -> row.getClubIds().contains(clubId))
                         .collect(Collectors.toMap(MedicalCertificate::getPlayerProfileId, Function.identity(), (left, right) -> left));
+        Map<UUID, MedicalCertificate> current = new HashMap<>(allCurrent);
+        current.keySet().retainAll(accepted);
         Set<UUID> fileRequired = medicalRequirement.fileRequiredProfileIds(teamsOf.keySet());
 
         List<ClubMedicalStatusItem> all = teamsOf.entrySet().stream().map(entry -> {
@@ -1482,7 +1188,8 @@ public class MedicalCertificateService {
                     row != null && row.isVerified(),
                     row != null ? row.getId() : null,
                     fileHere && row != null ? row.hasFile() : null,
-                    fileRequired.contains(profileId));
+                    fileRequired.contains(profileId),
+                    clubReady && (accepted.contains(profileId) || !allCurrent.containsKey(profileId)));
         }).sorted(Comparator.comparing((ClubMedicalStatusItem item) -> nullToEmpty(item.lastName()), String::compareToIgnoreCase)
                 .thenComparing(item -> nullToEmpty(item.firstName()), String::compareToIgnoreCase)
                 .thenComparing(ClubMedicalStatusItem::profileId)).toList();
@@ -1534,134 +1241,107 @@ public class MedicalCertificateService {
         return value == null ? "" : value;
     }
 
-    // ---------------------------------------------------------------- platform admin, break-glass
+    // ---------------------------------------------------------------- club acceptance
 
     /**
-     * The platform admin's only look: technical facts, enough to troubleshoot and to withdraw, never the result, the
-     * validity or the file. Every call needs a reason and writes a row the requiring (or last requiring) clubs see.
-     * It does not depend on the requirement, so a child in the 30-day grace can still be looked at.
+     * The family accepts one more club's notice: a requiring club that is ready and not accepted yet. From now on it
+     * sees the child's current certificate, with its verification; nothing is submitted again.
      */
     @Transactional
-    public MedicalAdminAccessResponse adminAccess(UUID profileId, MedicalAdminAccessRequest request, User actor) {
+    public MedicalStatusResponse acceptClub(UUID profileId, MedicalClubAcceptanceRequest request, User actor) {
         requireActor(actor);
-        requirePlatformAdmin(actor);
-        String reason = adminReason(request != null ? request.reason() : null);
         PlayerProfile profile = loadProfile(profileId);
-        Optional<MedicalCertificate> current = certificateRepository.findCurrentByProfileId(profileId);
-        MedicalAdminAccess access = recordAdminAccess(profile, current.map(MedicalCertificate::getId).orElse(null),
-                MedicalAdminAccess.Action.READ, reason, actor);
-        auditEventService.record(
-                "MEDICAL_STATUS_READ_BY_ADMIN",
-                actor.getId(),
-                current.isPresent() ? "MEDICAL_CERTIFICATE" : "PLAYER_PROFILE",
-                current.map(row -> row.getId().toString()).orElse(profileId.toString()),
-                "profileId=" + profileId + ",accessId=" + access.getId());
-        log.info("Platform admin {} read the technical medical facts of profile {}", actor.getId(), profileId);
-        return new MedicalAdminAccessResponse(
-                medicalRequirement.isRequired(profileId),
-                medicalRequirement.fileRequired(profileId),
-                current.map(MedicalCertificate::getId).orElse(null),
-                current.map(MedicalCertificate::hasFile).orElse(false),
-                current.map(row -> row.getEvidence().name()).orElse(null),
-                current.map(MedicalCertificate::getContentType).orElse(null),
-                current.map(MedicalCertificate::getSizeBytes).orElse(null),
-                current.map(MedicalCertificate::getCompletedAt).orElse(null),
-                current.map(MedicalCertificate::isVerified).orElse(false),
-                certificateRepository.findHistoryByProfileId(profileId).size(),
-                certificateRepository.findPendingByProfileId(profileId).size(),
-                profile.getMedicalNotRequiredSince(),
-                profile.getMedicalFileNotRequiredSince());
-    }
-
-    /** The parent's withdrawal, done by the platform admin on the club's request, with a reason. */
-    @Transactional
-    public void adminWithdraw(UUID profileId, MedicalAdminWithdrawalRequest request, User actor) {
-        requireActor(actor);
-        requirePlatformAdmin(actor);
-        String reason = adminReason(request != null ? request.reason() : null);
-        if (request.certificateId() == null) {
-            throw new BadRequestException("error.validation.invalid_request", new Object[]{"certificateId"},
-                    "The certificate id is required.");
-        }
-        PlayerProfile profile = loadProfile(profileId);
-        MedicalCertificate certificate = withdrawCurrent(profileId, request.certificateId(), actor,
-                "MEDICAL_CERTIFICATE_WITHDRAWN_BY_ADMIN");
-        recordAdminAccess(profile, certificate.getId(), MedicalAdminAccess.Action.WITHDRAWN, reason, actor);
-    }
-
-    /** The platform admin's accesses shown to this club, newest first. Only the club's own admins see it. */
-    @Transactional(readOnly = true)
-    public PageResponse<MedicalAdminAccessItem> clubAdminAccesses(UUID clubId, Integer page, Integer size, User actor) {
-        requireActor(actor);
-        userAccessService.requireOwnClubAdmin(actor, clubId);
-        int resolvedPage = PageQuery.page(page);
-        int resolvedSize = PageQuery.size(size);
-        Page<MedicalAdminAccess> rows = adminAccessRepository.findByClubId(clubId, PageQuery.of(resolvedPage, resolvedSize));
-        List<UUID> adminIds = rows.getContent().stream()
-                .map(MedicalAdminAccess::getAdminUserId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        Map<UUID, User> admins = adminIds.isEmpty() ? Map.of() : userRepository.findAllById(adminIds).stream()
-                .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
-        List<MedicalAdminAccessItem> items = rows.getContent().stream().map(row -> {
-            User admin = row.getAdminUserId() == null ? null : admins.get(row.getAdminUserId());
-            return new MedicalAdminAccessItem(
-                    row.getId(),
-                    row.getCreatedAt(),
-                    admin != null ? admin.getFirstName() : null,
-                    admin != null ? admin.getLastName() : null,
-                    row.getPlayerName(),
-                    row.getAction().name(),
-                    row.getReason());
-        }).toList();
-        return PageQuery.envelope(items, resolvedPage, resolvedSize, rows.getTotalElements());
-    }
-
-    /**
-     * Writes the access row for the clubs where the certificate is required now, or, if there are none
-     * (the grace period), for the clubs that last required it. A club with collection switched off is never
-     * among them: the row (name, reason) is data about the child too.
-     */
-    private MedicalAdminAccess recordAdminAccess(PlayerProfile profile, UUID certificateId, MedicalAdminAccess.Action action,
-                                                 String reason, User actor) {
-        List<UUID> clubIds = new ArrayList<>(medicalRequirement.requiringClubIds(profile.getId()));
-        if (clubIds.isEmpty() && profile.getMedicalLastRequiredClubIds() != null) {
-            clubIds.addAll(profile.getMedicalLastRequiredClubIds());
-        }
-        MedicalAdminAccess access = new MedicalAdminAccess();
-        access.setId(UUID.randomUUID());
-        access.setCertificateId(certificateId);
-        access.setPlayerProfileId(profile.getId());
-        access.setPlayerName(playerName(profile));
-        access.setClubIds(clubIds);
-        access.setAdminUserId(actor.getId());
-        access.setAction(action);
-        access.setReason(reason);
-        access.setCreatedAt(clock.instant());
-        return adminAccessRepository.save(access);
-    }
-
-    /** Family name first, as the Hungarian interface shows it, so the club can read the row after the profile is gone. */
-    static String playerName(PlayerProfile profile) {
-        String last = profile.getLastName() != null ? profile.getLastName().trim() : "";
-        String first = profile.getFirstName() != null ? profile.getFirstName().trim() : "";
-        return (last + " " + first).trim();
-    }
-
-    private void requirePlatformAdmin(User actor) {
-        if (!userAccessService.isAdmin(actor)) {
+        if (!medicalAccess.canAcceptClubs(actor, profile)) {
             throw forbidden();
         }
+        // Like every other write: two acceptances at once (a double click, both parents) wait for each other instead of
+        // both inserting and the second failing on the primary key.
+        playerProfileRepository.findByIdForUpdate(profileId).orElseThrow(() -> profileNotFound(profileId));
+        UUID clubId = request != null ? request.clubId() : null;
+        Club club = clubId == null ? null : medicalRequirement.readyRequiringClubs(profileId).stream()
+                .filter(candidate -> candidate.getId().equals(clubId))
+                .findFirst()
+                .orElse(null);
+        if (club == null) {
+            throw new ConflictException("error.medical.club_not_awaiting", new Object[0],
+                    "This club does not ask for the certificate, or cannot collect it yet.");
+        }
+        if (!Boolean.TRUE.equals(request.acknowledged())) {
+            throw new BadRequestException("error.medical.acknowledgement_required", new Object[0],
+                    "Confirm the club's notice first.");
+        }
+        recordAcceptances(profileId, List.of(club), actor, clock.instant(), true);
+        auditEventService.record(
+                "MEDICAL_CLUB_ACCEPTED",
+                actor.getId(),
+                "PLAYER_PROFILE",
+                profileId.toString(),
+                "profileId=" + profileId + ",notice=" + noticeVersions(List.of(club)));
+        log.info("Profile {} accepted club {} for sport medical data", profileId, clubId);
+        return statusFor(profile, actor);
     }
 
-    private static String adminReason(String raw) {
-        String reason = raw != null ? raw.trim() : "";
-        if (reason.length() < ADMIN_REASON_MIN || reason.length() > ADMIN_REASON_MAX) {
-            throw new BadRequestException("error.medical.admin_reason", new Object[]{ADMIN_REASON_MIN, ADMIN_REASON_MAX},
-                    "Give a reason of 20 to 500 characters.");
+    /** The family's own submission accepts every club whose notice it showed; a club's entry only its own clubs. */
+    private List<Club> acceptingClubs(UUID profileId, User actor, MedicalSubmitterRole role, List<Club> shown) {
+        if (!isClubRole(role)) {
+            return shown;
         }
-        return reason;
+        Set<UUID> own = medicalAccess.actorClubsFor(actor, profileId);
+        return shown.stream().filter(club -> own.contains(club.getId())).toList();
+    }
+
+    private static boolean isClubRole(MedicalSubmitterRole role) {
+        return role == MedicalSubmitterRole.CLUB_ADMIN || role == MedicalSubmitterRole.COACH;
+    }
+
+    /**
+     * Writes the acceptance of each club, with the notice version shown now. {@code refreshExisting}: the family's own
+     * action, which also renews a club accepted before. A club's entry only adds the clubs not accepted yet: the row is
+     * the record of what the family accepted, and a coach's entry must not overwrite who accepted it, when and which
+     * version. Every caller holds the profile's lock, so the check and the insert do not race.
+     */
+    private void recordAcceptances(UUID profileId, Collection<Club> clubs, User actor, Instant now, boolean refreshExisting) {
+        if (clubs.isEmpty()) {
+            return;
+        }
+        // One query for every club, not one per club.
+        Set<UUID> kept = refreshExisting ? Set.of() : medicalAccess.acceptedClubIds(profileId);
+        for (Club club : clubs) {
+            if (kept.contains(club.getId())) {
+                continue;
+            }
+            MedicalClubAcceptance acceptance = new MedicalClubAcceptance();
+            acceptance.setId(new MedicalClubAcceptanceId(profileId, club.getId()));
+            acceptance.setNoticeVersion(club.getMedicalNoticeVersion());
+            acceptance.setAcceptedAt(now);
+            acceptance.setAcceptedByUserId(actor.getId());
+            acceptanceRepository.save(acceptance);
+        }
+    }
+
+    /**
+     * A club admin's or a coach's entry may not replace a certificate its club does not see: the family has to accept
+     * the club first. The refusal says only that.
+     */
+    private void requireClubMayEnter(UUID profileId, User actor, MedicalSubmitterRole role) {
+        if (!isClubRole(role)) {
+            return;
+        }
+        boolean sees = role == MedicalSubmitterRole.CLUB_ADMIN
+                ? medicalAccess.isClubAdminSeeing(actor, profileId)
+                : medicalAccess.isCoachSeeing(actor, profileId);
+        if (!clubMayEnter(profileId, sees)) {
+            throw new ConflictException("error.medical.club_not_accepted", new Object[0],
+                    "The family has not accepted your club's notice yet. Ask the parent to accept it on the child's profile.");
+        }
+    }
+
+    /**
+     * The rule of {@link #requireClubMayEnter}, also sent in the status as {@code entryAllowed}, so the menu does not
+     * offer an entry the server refuses. It tells a club no more than the refusal does.
+     */
+    private boolean clubMayEnter(UUID profileId, boolean sees) {
+        return sees || certificateRepository.findCurrentByProfileId(profileId).isEmpty();
     }
 
     // ---------------------------------------------------------------- upload right
@@ -1737,22 +1417,8 @@ public class MedicalCertificateService {
     }
 
     /**
-     * The clubs a new row goes to (docs/funkciok/sportorvosi/sportorvosi-klubhoz-kotes.md): the requiring clubs that
-     * are ready. A club admin's or a coach's own entry goes only to the clubs it acts through: one club does not hand
-     * the data to another, the parent does that with the share.
-     */
-    private List<Club> recipients(UUID profileId, User actor, MedicalSubmitterRole role) {
-        List<Club> ready = medicalRequirement.readyRequiringClubs(profileId);
-        if (role != MedicalSubmitterRole.CLUB_ADMIN && role != MedicalSubmitterRole.COACH) {
-            return ready;
-        }
-        Set<UUID> own = medicalAccess.actorClubsFor(actor, profileId);
-        return ready.stream().filter(club -> own.contains(club.getId())).toList();
-    }
-
-    /**
-     * A new row needs at least one recipient, a requiring club that is ready. A club that is not ready only misses out:
-     * it does not hold up the others. Reading, opening, withdrawing and verifying go on regardless: existing data must
+     * A new row needs at least one requiring club that is ready. A club that is not ready only misses out: it does not
+     * hold up the others. Reading, opening, withdrawing and verifying go on regardless: existing data must
      * stay manageable and deletable.
      */
     private static void requireAnyClub(List<Club> clubs) {

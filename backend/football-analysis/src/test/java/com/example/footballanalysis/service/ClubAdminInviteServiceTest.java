@@ -2,10 +2,8 @@ package com.example.footballanalysis.service;
 
 import com.example.footballanalysis.model.db.user.User;
 
-import com.example.footballanalysis.exception.BadRequestException;
 import com.example.footballanalysis.exception.ConflictException;
 import com.example.footballanalysis.model.db.Club;
-import com.example.footballanalysis.model.db.ClubAdminInvite;
 import com.example.footballanalysis.model.db.ClubAdminMembership;
 import com.example.footballanalysis.model.db.user.UserRole;
 import com.example.footballanalysis.repository.ClubAdminInviteRepository;
