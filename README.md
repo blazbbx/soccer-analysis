@@ -1,5 +1,5 @@
 # soccer-analysis
-Focimeccs elemzés gépi látás támogatásával önlab - szakdolgozat téma
+Football match analysis with computer vision - independent laboratory project and thesis topic
 
 A match-analysis platform for amateur football and futsal coaches. A coach uploads a recording from a
 single fixed camera; the system corrects the lens distortion, detects and tracks the players and the
