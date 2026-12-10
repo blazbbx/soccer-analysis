@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TrackingEntry } from '../types/trackingData';
-import { DEFAULT_SMOOTHING, smoothPlayerPositions } from './smoothing';
+import type { BallEntry, TrackingEntry } from '../types/trackingData';
+import { BALL_SMOOTHING, DEFAULT_SMOOTHING, smoothBallPositions, smoothPlayerPositions } from './smoothing';
 
 const at = (frame: number, player_id: number, tx: number, ty: number): TrackingEntry => ({
   frame,
@@ -139,5 +139,47 @@ describe('smoothPlayerPositions', () => {
   it('az alapértelmezett szórás pozitív és másodpercben értendő', () => {
     expect(DEFAULT_SMOOTHING.sigmaSeconds).toBeGreaterThan(0);
     expect(DEFAULT_SMOOTHING.sigmaSeconds).toBeLessThan(2);
+  });
+});
+
+describe('smoothBallPositions', () => {
+  const ball = (frame: number, tx: number, ty: number): BallEntry => ({ frame, x1: 1, y1: 2, x2: 3, y2: 4, tx, ty });
+
+  it('a labda szórása 0,10 s', () => {
+    expect(BALL_SMOOTHING.sigmaSeconds).toBe(0.1);
+  });
+
+  it('a rezgést csökkenti, a nyers értéket és a dobozt megtartja, a bemenetet nem módosítja', () => {
+    const entries = range(0, 100).map((f) => ball(f, line(f).x + (f % 2 ? 0.3 : -0.3), line(f).y));
+    const snapshot = JSON.stringify(entries);
+    const out = smoothBallPositions(entries, 50);
+    expect(rms(out.map((e) => (e.tx as number) - line(e.frame).x))).toBeLessThan(0.05 * 0.3);
+    out.forEach((entry, i) => {
+      expect(entry.rawTx).toBe(entries[i].tx);
+      expect([entry.frame, entry.x1, entry.y1, entry.x2, entry.y2]).toEqual([i, 1, 2, 3, 4]);
+    });
+    expect(JSON.stringify(entries)).toBe(snapshot);
+  });
+
+  it('az ablakon (0,3 s) túli pontok nem hatnak egymásra, a hiányt nem tölti ki', () => {
+    const out = smoothBallPositions([ball(0, 10, 10), ball(16, 80, 40)], 50);
+    expect(out).toHaveLength(2);
+    expect(out[0].tx).toBe(10);
+    expect(out[1].tx).toBe(80);
+  });
+
+  it('a hirtelen irányváltást kevésbé kerekíti le, mint a játékosok szórása', () => {
+    const turn = (f: number) => (f <= 50 ? f : 100 - f);
+    const entries = range(0, 100).map((f) => ball(f, turn(f), 0));
+    const withBallSigma = smoothBallPositions(entries, 50)[50].tx as number;
+    const withPlayerSigma = smoothBallPositions(entries, 50, DEFAULT_SMOOTHING)[50].tx as number;
+    expect(50 - withBallSigma).toBeGreaterThan(0);
+    expect(50 - withBallSigma).toBeLessThan(0.5 * (50 - withPlayerSigma));
+  });
+
+  it('a tx/ty nélküli sort változatlanul hagyja', () => {
+    const noPosition: BallEntry = { frame: 3, x1: 0, y1: 0, x2: 1, y2: 1 };
+    const out = smoothBallPositions([ball(2, 5, 5), noPosition, ball(4, 5, 5)], 50);
+    expect(out[1]).toBe(noPosition);
   });
 });

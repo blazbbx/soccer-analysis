@@ -130,11 +130,24 @@ describe('createTrackingStore: a 2D koordináták simítása', () => {
     expect(entry.rawTx).toBeUndefined();
   });
 
-  it('a dobozt és a labdát nem simítja', () => {
+  it('a dobozt nem simítja, az egyedülálló labdapont a helyén marad', () => {
     const store = createTrackingStore(data);
     const entry = store.playersAt(30)[0];
     expect([entry.x1, entry.y1, entry.x2, entry.y2]).toEqual([0, 0, 10, 20]);
-    expect(store.ballAt(30)).toEqual({ ...ball(30), tx: 5.5, ty: 6.5 });
+    expect(store.ballAt(30)).toMatchObject({ ...ball(30), tx: 5.5, ty: 6.5 });
+  });
+
+  it('a labdát is simítja, smoothing: false esetén nem', () => {
+    const rezgo = Array.from({ length: 60 }, (_, frame) => ({ ...ball(frame), tx: 10 + (frame % 2 ? 0.3 : -0.3), ty: 20 }));
+    const withBall = { videoFps: 50, trackingData: [], ballData: rezgo };
+
+    const smoothed = createTrackingStore(withBall).ballAt(30);
+    expect(Math.abs((smoothed?.tx as number) - 10)).toBeLessThan(0.05);
+    expect(smoothed?.rawTx).toBeCloseTo(10 - 0.3, 9);
+
+    const raw = createTrackingStore(withBall, { smoothing: false }).ballAt(30);
+    expect(raw?.tx).toBeCloseTo(10 - 0.3, 9);
+    expect(raw?.rawTx).toBeUndefined();
   });
 
   it('a simított értéket adja a követő rajzok keresése is (ugyanaz az entry, mint a lejátszásé)', () => {

@@ -26,6 +26,9 @@ export interface BallEntry {
   y2: number;
   tx?: number;
   ty?: number;
+  // Mint a játékosnál: a frontend simítása tölti ki, a `tx`/`ty` ilyenkor már a simított érték.
+  rawTx?: number;
+  rawTy?: number;
 }
 
 export interface LabelData {

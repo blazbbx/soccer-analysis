@@ -1,6 +1,6 @@
 import type { BallEntry, TrackingDataResponse, TrackingEntry } from '../types/trackingData';
 import type { TickSource } from './playbackStore';
-import { DEFAULT_SMOOTHING, smoothPlayerPositions, type SmoothingOptions } from './smoothing';
+import { DEFAULT_SMOOTHING, smoothBallPositions, smoothPlayerPositions, type SmoothingOptions } from './smoothing';
 
 // A tracking-adat és a lejátszó képkocka-számozásának maradék eltolása, az idővonal kezdetének (timelineStart) levonása
 // UTÁN. A backend 0-alapú képkocka-indexet ad (video_processor.py: frame_idx), és a lejátszó idővonalán a 0. képkocka
@@ -52,8 +52,9 @@ export const EMPTY_TRACKING_STORE: TrackingStore = {
 };
 
 export interface TrackingStoreOptions {
-  // A játékosok `tx`/`ty` (2D) koordinátáinak simítása betöltéskor, egyszer (player/smoothing.ts). `false` = nyers.
-  // A dobozt (x1..y2) és a labdát nem érinti.
+  // A játékosok és a labda `tx`/`ty` (2D) koordinátáinak simítása betöltéskor, egyszer (player/smoothing.ts).
+  // A megadott szórás a játékosokra vonatkozik, a labda a sajátját kapja; `false` = mindkettő nyers.
+  // A dobozt (x1..y2) nem érinti.
   readonly smoothing?: SmoothingOptions | false;
 }
 
@@ -69,7 +70,9 @@ export function createTrackingStore(data: TrackingSource, options: TrackingStore
   }
 
   const balls = new Map<number, BallEntry>();
-  for (const entry of data.ballData ?? []) balls.set(entry.frame, entry);
+  // A labda saját, rövidebb szórást kap (BALL_SMOOTHING); a `smoothing: false` mindkét simítást kikapcsolja.
+  const ballData = smoothing ? smoothBallPositions(data.ballData ?? [], data.videoFps) : (data.ballData ?? []);
+  for (const entry of ballData) balls.set(entry.frame, entry);
 
   const playerIn = (frame: number, playerId: number) =>
     players.get(frame)?.find((entry) => entry.player_id === playerId);

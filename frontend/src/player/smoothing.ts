@@ -1,7 +1,7 @@
-import type { TrackingEntry } from '../types/trackingData';
+import type { BallEntry, TrackingEntry } from '../types/trackingData';
 
-// A 2D nézet játékos-pontjainak simítása. A backend a doboz alsó közepét képkockánként, simítás nélkül vetíti a
-// pályára, ezért a pontok remegnek (a doboz ~0,5 px-es zaját a perspektíva nagyítja).
+// A 2D nézet játékos-pontjainak és labdájának simítása. A backend a doboz alsó közepét képkockánként, simítás nélkül
+// vetíti a pályára, ezért a pontok remegnek (a doboz ~0,5 px-es zaját a perspektíva nagyítja).
 //
 // Módszer: trackenként (`player_id`), Gauss-súlyozott ELSŐFOKÚ lokális illesztés. Minden észlelt képkockában a
 // környező pontokra (Gauss-súllyal, a képkocka-távolság szerint) egyenest illesztünk, és az egyenes értékét
@@ -27,6 +27,11 @@ export interface SmoothingOptions {
 // fordulók jobban lekerekednek. Ha a mozgás lomhának tűnik, kisebb értékkel élesebbé tehető.
 export const DEFAULT_SMOOTHING: SmoothingOptions = { sigmaSeconds: 0.25 };
 
+// A labda rövidebb szórást kap: a rúgásnál az iránya hirtelen változik, amit a nagyobb szórás lekerekít. A 0,10 s a
+// játékosokon mért érték, ahol a zajcsökkenés már telítődött; labdaadaton nem ellenőriztük, mert a detektálás a labdát
+// ritkán adta vissza.
+export const BALL_SMOOTHING: SmoothingOptions = { sigmaSeconds: 0.1 };
+
 // Az ablak félszélessége a szórás többszöröse: ennél távolabb a Gauss-súly (e^-4,5 ≈ 1%) már elhanyagolható.
 const REACH_IN_SIGMAS = 3;
 
@@ -41,9 +46,11 @@ interface Series {
   readonly ys: number[];
 }
 
-function hasPosition(entry: TrackingEntry): entry is TrackingEntry & { tx: number; ty: number } {
+// Amit a simítás egy bejegyzésből használ: a játékosé és a labdáé közös része.
+type Positioned = Pick<TrackingEntry, 'frame' | 'tx' | 'ty' | 'rawTx' | 'rawTy'>;
+
+function hasPosition(entry: Positioned): boolean {
   return (
-    entry.player_id >= 0 &&
     typeof entry.tx === 'number' &&
     typeof entry.ty === 'number' &&
     Number.isFinite(entry.tx) &&
@@ -51,26 +58,25 @@ function hasPosition(entry: TrackingEntry): entry is TrackingEntry & { tx: numbe
   );
 }
 
+function toSeries(entries: readonly Positioned[], indices: number[]): Series {
+  indices.sort((a, b) => entries[a].frame - entries[b].frame);
+  return {
+    rows: indices,
+    frames: indices.map((i) => entries[i].frame),
+    xs: indices.map((i) => entries[i].tx as number),
+    ys: indices.map((i) => entries[i].ty as number),
+  };
+}
+
 function groupByTrack(entries: readonly TrackingEntry[]): Series[] {
   const byId = new Map<number, number[]>();
   entries.forEach((entry, index) => {
-    if (!hasPosition(entry)) return;
+    if (entry.player_id < 0 || !hasPosition(entry)) return;
     const bucket = byId.get(entry.player_id);
     if (bucket) bucket.push(index);
     else byId.set(entry.player_id, [index]);
   });
-
-  const series: Series[] = [];
-  for (const indices of byId.values()) {
-    indices.sort((a, b) => entries[a].frame - entries[b].frame);
-    series.push({
-      rows: indices,
-      frames: indices.map((i) => entries[i].frame),
-      xs: indices.map((i) => entries[i].tx as number),
-      ys: indices.map((i) => entries[i].ty as number),
-    });
-  }
-  return series;
+  return [...byId.values()].map((indices) => toSeries(entries, indices));
 }
 
 // A Gauss-mag értékei egész képkocka-távolságokra (a képkocka-indexek egészek), hogy ne kelljen minden pontnál exp().
@@ -129,19 +135,13 @@ function smoothSeries(series: Series, sigmaFrames: number): { xs: Float64Array; 
   return { xs: outX, ys: outY };
 }
 
-// Az eredmény ugyanolyan hosszú és sorrendű, mint a bemenet. A `tx`/`ty` nélküli vagy id nélküli (player_id < 0) sor
-// változatlanul (ugyanaz az objektum) kerül át; a simított soron a nyers érték a `rawTx`/`rawTy`-ban marad, a doboz
-// (x1..y2) és a többi mező érintetlen. A bemenetet nem módosítja.
-export function smoothPlayerPositions(
-  entries: readonly TrackingEntry[],
-  fps: number,
-  options: SmoothingOptions = DEFAULT_SMOOTHING,
-): readonly TrackingEntry[] {
-  if (!(fps > 0) || !(options.sigmaSeconds > 0)) return entries;
-  const sigmaFrames = options.sigmaSeconds * fps;
-
-  const result: TrackingEntry[] = entries.slice();
-  for (const series of groupByTrack(entries)) {
+function applySmoothing<T extends Positioned>(
+  entries: readonly T[],
+  tracks: readonly Series[],
+  sigmaFrames: number,
+): readonly T[] {
+  const result: T[] = entries.slice();
+  for (const series of tracks) {
     const smoothed = smoothSeries(series, sigmaFrames);
     series.rows.forEach((row, k) => {
       const original = entries[row];
@@ -155,4 +155,28 @@ export function smoothPlayerPositions(
     });
   }
   return result;
+}
+
+// Az eredmény ugyanolyan hosszú és sorrendű, mint a bemenet. A `tx`/`ty` nélküli vagy id nélküli (player_id < 0) sor
+// változatlanul (ugyanaz az objektum) kerül át; a simított soron a nyers érték a `rawTx`/`rawTy`-ban marad, a doboz
+// (x1..y2) és a többi mező érintetlen. A bemenetet nem módosítja.
+export function smoothPlayerPositions(
+  entries: readonly TrackingEntry[],
+  fps: number,
+  options: SmoothingOptions = DEFAULT_SMOOTHING,
+): readonly TrackingEntry[] {
+  if (!(fps > 0) || !(options.sigmaSeconds > 0)) return entries;
+  return applySmoothing(entries, groupByTrack(entries), options.sigmaSeconds * fps);
+}
+
+// Ugyanaz a labdára. A labdának nincs azonosítója, ezért az egész labdasor egyetlen track: az ablakon (3 szórás) belüli
+// pontok hatnak egymásra, a távolabbiak nem. A hiányzó képkockákat nem tölti ki.
+export function smoothBallPositions(
+  entries: readonly BallEntry[],
+  fps: number,
+  options: SmoothingOptions = BALL_SMOOTHING,
+): readonly BallEntry[] {
+  if (!(fps > 0) || !(options.sigmaSeconds > 0)) return entries;
+  const located = entries.flatMap((entry, index) => (hasPosition(entry) ? [index] : []));
+  return applySmoothing(entries, [toSeries(entries, located)], options.sigmaSeconds * fps);
 }
