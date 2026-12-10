@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40" width="900" height="600">
+  <!-- Small-sided (7v7) pitch 60 x 40 m, 1 unit = 1 m; the image edges are the outer edges of the touchlines and
+       goal lines. There is no single official 7v7 standard; these follow the Swedish FA 7v7 rules (5 x 2 m goal):
+       penalty area 7 m from each goalpost along the goal line (19 m wide) and 7 m deep, penalty mark on the
+       middle of the penalty-area line (7 m). Centre circle r 6 m and corner arcs r 1 m are assumed. Lines are
+       0.23 m wide and lie inside the area they bound, so each size is the outer-edge size minus half a line width. -->
+  <g stroke="rgba(255,255,255,0.85)" stroke-width="0.23" fill="none">
+    <rect x="0.115" y="0.115" width="59.77" height="39.77" />
+    <line x1="30" y1="0" x2="30" y2="40" />
+    <circle cx="30" cy="20" r="5.885" />
+    <path d="M 0 10.615 H 6.885 V 29.385 H 0" />
+    <path d="M 60 10.615 H 53.115 V 29.385 H 60" />
+    <!-- goal width (5 m between the posts): short marks at each post -->
+    <path d="M 0 17.5 H 1 M 0 22.5 H 1 M 60 17.5 H 59 M 60 22.5 H 59" />
+    <path d="M 0 0.885 A 0.885 0.885 0 0 0 0.885 0" />
+    <path d="M 59.115 0 A 0.885 0.885 0 0 0 60 0.885" />
+    <path d="M 60 39.115 A 0.885 0.885 0 0 0 59.115 40" />
+    <path d="M 0.885 40 A 0.885 0.885 0 0 0 0 39.115" />
+  </g>
+  <g fill="rgba(255,255,255,0.85)">
+    <circle cx="30" cy="20" r="0.25" />
+    <circle cx="7" cy="20" r="0.25" />
+    <circle cx="53" cy="20" r="0.25" />
+  </g>
+</svg>

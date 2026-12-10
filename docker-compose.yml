@@ -1,0 +1,416 @@
+# Unified dev stack. Run from the repository root:
+#   docker compose up --build
+#
+# Build contexts:
+#   - mock workers (ml/encoder/clip render) → backend/docker-backend/football-python-mock
+#   - real field-detection worker           → python/ml
+#   - Spring Boot backend                   → backend/football-analysis
+#
+# Setup scripts and Keycloak realm import live next to this file at the repo root.
+
+services:
+  # ----------------------------------------
+  # PostgreSQL Database
+  # ----------------------------------------
+  postgres:
+    image: postgres:15-alpine
+    container_name: football-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: football_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d football_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ----------------------------------------
+  # Ephemeral Postgres Setup
+  # conditionally creates keycloak_db
+  # ----------------------------------------
+  postgres-setup:
+    image: postgres:15-alpine
+    container_name: football-postgres-setup
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: password
+    volumes:
+      - ./postgres-setup.sh:/setup.sh
+    command: sh -c "/setup.sh"
+
+  # ----------------------------------------
+  # Keycloak (Identity Provider)
+  # ----------------------------------------
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.2
+    container_name: football-keycloak
+    restart: always
+    command:
+      - start-dev
+      - --import-realm
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: admin
+      KC_DB_PASSWORD: password
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # The realm import reads these two: the web client's :8085 redirect URI and web origin,
+      # and the secret of football-admin-client. Dev-only value, the same as the default in application.yml.
+      SERVER_HOST: localhost
+      KEYCLOAK_ADMIN_CLIENT_SECRET: M4Yl0gIvqOL02OSfB6eHgkM9NNersMHH
+      # The dev test users have the password "test"; the realm's strict default policy would refuse them
+      # on import and Keycloak would not start. No SMTP locally, so e-mail stays off (the realm default).
+      KEYCLOAK_PASSWORD_POLICY: length(4)
+    ports:
+      - "9080:8080"
+    volumes:
+      # File by file: a file mounted into a mounted folder would leave an empty copy in ./keycloak-config.
+      - ./keycloak-config/football-realm-realm.json:/opt/keycloak/data/import/football-realm-realm.json:ro
+      # Test users (*@test.test) for local work only; docker-compose-deploy.yml does not mount this.
+      - ./keycloak-config-dev/football-realm-users-0.json:/opt/keycloak/data/import/football-realm-users-0.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # ----------------------------------------
+  # MinIO (Object Storage)
+  # ----------------------------------------
+  minio:
+    # MinIO no longer publishes free images; this is Chainguard's build of the same server.
+    image: cgr.dev/chainguard/minio:latest
+    container_name: football-minio
+    # The image runs as a non-root user by default, which cannot write data created by the old image.
+    user: root
+    restart: always
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: admin
+      MINIO_ROOT_PASSWORD: password123
+      MINIO_API_CORS_ALLOW_ORIGIN: "*"
+      MINIO_NOTIFY_WEBHOOK_ENABLE_spring: "on"
+      MINIO_NOTIFY_WEBHOOK_ENDPOINT_spring: "http://football-analysis:8080/api/webhooks/minio"
+      MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_spring: "Bearer ${MINIO_WEBHOOK_TOKEN:-dev-minio-webhook-token}"
+      # Static KMS key for SSE-S3 (medical-docs). Dev only, documented here on purpose; a deploy sets its own.
+      MINIO_KMS_SECRET_KEY: "football-dev-key:rmRDAW+Ny1dt63uKlOR7Kci8sOLunLHPwAsk428/hy8="
+    ports:
+      - "9000:9000"   # API Port (Spring Boot talks to this)
+      - "9001:9001"   # Web Console Port
+    volumes:
+      - minio_data:/data
+
+  # ----------------------------------------
+  # Ephemeral MinIO setup: creates buckets,
+  # sets anonymous read where needed, and
+  # attaches the raw-videos upload webhook.
+  # ----------------------------------------
+  minio-setup:
+    # The -dev variant has the shell minio-setup.sh needs.
+    image: cgr.dev/chainguard/minio-client:latest-dev
+    container_name: football-minio-setup
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_PASSWORD: password123
+      # Dev-only service accounts for Spring and for the workers. minio-setup.sh has no default for these.
+      MINIO_APP_ACCESS_KEY: SPRING_BOOT_USER
+      MINIO_APP_SECRET_KEY: dev-only-medical-app-secret
+      MINIO_WORKER_ACCESS_KEY: WORKER_USER
+      MINIO_WORKER_SECRET_KEY: dev-only-worker-secret
+    volumes:
+      - ./minio-setup.sh:/setup.sh
+    entrypoint: /bin/sh
+    command: -c "/setup.sh"
+
+  # ----------------------------------------
+  # RabbitMQ (Message Broker)
+  # ----------------------------------------
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: football-rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: password
+      RABBITMQ_ERLANG_COOKIE: "secret_string"
+    ports:
+      - "5672:5672"    # AMQP
+      - "15672:15672"  # Management UI
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+      # Raises consumer_timeout so a match that takes hours is not redelivered (see the file).
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-consumer-timeout.conf:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 5
+
+  # ----------------------------------------
+  # Mock ML worker — emits canned tracking
+  # data. Replace with a real worker when
+  # available.
+  # ----------------------------------------
+  # ml-worker:
+  #   build:
+  #     context: ./backend/docker-backend/football-python-mock
+  #   container_name: football-ml-worker
+  #   command: python ml_worker.py
+  #   depends_on:
+  #     rabbitmq:
+  #       condition: service_started
+  #     minio:
+  #       condition: service_started
+  #   environment:
+  #     - RABBITMQ_HOST=rabbitmq
+  #     - MINIO_HOST=minio
+  #   restart: always
+
+  # ----------------------------------------
+  # HLS encoder worker (real, uv-based image
+  # under python/encoder/). Set MOCK=true to
+  # skip ffmpeg and use the canned playlist.
+  # ----------------------------------------
+  encoder-worker:
+    build:
+      context: ./python/encoder
+      additional_contexts:
+        shared: ./python/shared
+    container_name: football-encoder-worker
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PASSWORD=password
+      - MINIO_HOST=minio
+      - MINIO_ACCESS_KEY=WORKER_USER
+      - MINIO_SECRET_KEY=dev-only-worker-secret
+      # HLS playlist URL we hand to Spring/the browser must resolve from the host.
+      - MINIO_PUBLIC_HOST=localhost
+      #- MOCK=true
+    restart: always
+
+  # ----------------------------------------
+  # Clip render worker (real, uv-based image
+  # under python/clip_renderer/). Composites
+  # the overlay + audio onto an aligned base
+  # video, re-rendering the PLAY/SEEK/PAUSE
+  # timeline the coach recorded.
+  # ----------------------------------------
+  clip-render-worker:
+    build:
+      context: ./python/clip_renderer
+    container_name: football-clip-render-worker
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PASSWORD=password
+      - MINIO_HOST=minio
+      - MINIO_ACCESS_KEY=WORKER_USER
+      - MINIO_SECRET_KEY=dev-only-worker-secret
+    restart: always
+
+  # ----------------------------------------
+  # Real field-detection worker. Takes a
+  # frame from the raw video, defisheys it,
+  # predicts the four field corners, and
+  # publishes the result back to Spring.
+  # ----------------------------------------
+  field-detection-worker:
+    build:
+      context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
+    container_name: football-field-detection-worker
+    command: uv run python field_detection/field_detection_pipeline.py
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - MINIO_HOST=minio
+      - MINIO_ACCESS_KEY=WORKER_USER
+      - MINIO_SECRET_KEY=dev-only-worker-secret
+      # URLs we hand back to Spring / the browser need to resolve from the host.
+      - MINIO_PUBLIC_HOST=localhost
+    volumes:
+      # Survive compose down so torch/CUDA deps are not redownloaded each boot.
+      - field_uv_cache:/root/.cache/uv
+      - field_ml_venv:/app/.venv
+    restart: always
+
+  # ----------------------------------------
+  # Real goal-detection worker. Streams only the
+  # first few minutes of the raw video directly
+  # from its MinIO URL (no full download), waits
+  # for the camera to settle after setup, builds a
+  # temporal-median background image, then locates
+  # each goal's 4 corners on that single clean
+  # frame. The method is described in the module
+  # docstrings of python/ml/goal_detection/.
+  # ----------------------------------------
+  goal-detection-worker:
+    build:
+      context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
+    container_name: football-goal-detection-worker
+    command: uv run python goal_detection/goal_detection_pipeline.py
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - MINIO_HOST=minio
+    restart: always
+
+  # ----------------------------------------
+  # Real object-detection worker. Defisheys
+  # the whole video, detects players + ball
+  # via YOLO, projects positions to minimap
+  # coordinates, classifies team by jersey
+  # color, and emits event flags (goal /
+  # corner / freekick).
+  #
+  # NOTE: this consumes the same queue as
+  # the mock `ml-worker` above. Comment one
+  # of them out — running both will cause
+  # RabbitMQ to round-robin messages and
+  # split work between mock and real.
+  # ----------------------------------------
+  object-detection-worker:
+    build:
+      context: ./python/ml
+      additional_contexts:
+        shared: ./python/shared
+    container_name: football-object-detection-worker
+    command: uv run python object_detection/object_detection_pipeline.py
+    depends_on:
+      rabbitmq:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - MINIO_HOST=minio
+      - MINIO_ACCESS_KEY=WORKER_USER
+      - MINIO_SECRET_KEY=dev-only-worker-secret
+      # Emit internal-host URLs (Spring rewrites them on the way out to the browser).
+      - MINIO_PUBLIC_HOST=localhost
+    volumes:
+      # Survive compose down so torch/CUDA deps are not redownloaded each boot.
+      - object_uv_cache:/root/.cache/uv
+      - object_ml_venv:/app/.venv
+    restart: always
+
+  # ----------------------------------------
+  # Spring Boot Backend
+  # ----------------------------------------
+  football-analysis:
+    build:
+      context: ./backend/football-analysis
+      dockerfile: Dockerfile
+    container_name: football-analysis
+    ports:
+      # Host 8080 is often taken by other local software (e.g. backup agents) —
+      # mapped to 8081 on the host; the container still listens on 8080 internally.
+      - "8081:8080"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/football_db
+      RABBITMQ_HOST: rabbitmq
+      MINIO_WEBHOOK_AUTHORIZATION: "Bearer ${MINIO_WEBHOOK_TOKEN:-dev-minio-webhook-token}"
+      MINIO_HOST: minio
+      MINIO_PUBLIC_HOST: localhost
+      MINIO_ACCESS_KEY: SPRING_BOOT_USER
+      MINIO_SECRET_KEY: dev-only-medical-app-secret
+      KEYCLOAK_HOST: keycloak
+      KEYCLOAK_PORT: 8080   # internal container port (host exposes it as 9080)
+      # issuer-uri must equal the 'iss' claim Keycloak stamps in tokens.
+      # Keycloak issues tokens using the URL the browser/frontend used → localhost:9080.
+      KEYCLOAK_ISSUER_URI: http://localhost:9080/realms/football-realm
+      # jwk-set-uri uses the internal Docker service name + internal port 8080.
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/football-realm/protocol/openid-connect/certs
+      # Event times are local (Europe/Budapest); keep the JVM, JDBC and app clock on the same zone.
+      TZ: Europe/Budapest
+      APP_TIME_ZONE: Europe/Budapest
+      JAVA_TOOL_OPTIONS: -Duser.timezone=Europe/Budapest
+      # Empty until the approved data processing agreement and notice template exist.
+      MEDICAL_DPA_VERSION: ${MEDICAL_DPA_VERSION:-}
+      MEDICAL_DPA_DOCUMENT_URL: ${MEDICAL_DPA_DOCUMENT_URL:-}
+      MEDICAL_NOTICE_TEMPLATE_URL: ${MEDICAL_NOTICE_TEMPLATE_URL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+      minio:
+        condition: service_started
+      minio-setup:
+        condition: service_completed_successfully
+    restart: always
+
+  # ----------------------------------------
+  # Frontend (Vite-built React SPA, served by
+  # nginx). The browser talks to Spring /
+  # Keycloak / MinIO directly on their host
+  # ports, so this container only serves the
+  # static bundle — no env wiring needed at
+  # runtime since Vite bakes config in at
+  # build time and all upstream URLs default
+  # to localhost:* which the host exposes.
+  # ----------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_MODE: development
+    container_name: football-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      football-analysis:
+        condition: service_started
+    restart: always
+
+# ----------------------------------------
+# Persistent Volumes
+# Ensures data isn't lost if you stop Docker
+# ----------------------------------------
+volumes:
+  postgres_data:
+  minio_data:
+  rabbitmq_data:
+  field_uv_cache:
+  object_uv_cache:
+  field_ml_venv:
+  object_ml_venv:
