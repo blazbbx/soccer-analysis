@@ -53,7 +53,7 @@ describe('követő rajz', () => {
   const drawing = buildAnchoredDrawing({
     id: 'a', view: 'video', tool: 'arrow', color: '#fff', geometry: VIDEO_GEOMETRY,
     points: [{ x: 120, y: 140 }, { x: 220, y: 140 }],
-    playerId: 5, anchorFrame: 10, anchor: { x: 120, y: 140 },
+    playerId: 5, anchor: { x: 120, y: 140 },
   });
 
   it('a pontokat a horgonyhoz képest tárolja', () => {

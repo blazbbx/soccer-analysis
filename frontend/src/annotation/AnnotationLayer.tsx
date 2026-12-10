@@ -152,7 +152,7 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, AnnotationLayer
       const found = snapshots.getTracking().findPlayer(snapshot.frame, playerId, TRACKING_GAP_TOLERANCE);
       const anchor = found ? geometry.anchorOf(found.entry) : null;
       if (!anchor) return;
-      annotation.addDrawing(buildAnchoredDrawing({ ...base, playerId, anchorFrame: snapshot.frame, anchor }));
+      annotation.addDrawing(buildAnchoredDrawing({ ...base, playerId, anchor }));
     };
 
     const cancelStroke = () => {

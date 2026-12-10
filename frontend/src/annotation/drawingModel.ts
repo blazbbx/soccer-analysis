@@ -41,9 +41,9 @@ export function buildStaticDrawing({ id, view, tool, color, points, geometry }: 
 }
 
 export function buildAnchoredDrawing(
-  input: StrokeInput & { playerId: number; anchorFrame: number; anchor: Point },
+  input: StrokeInput & { playerId: number; anchor: Point },
 ): AnchoredDrawing {
-  const { id, view, tool, color, points, geometry, playerId, anchorFrame, anchor } = input;
+  const { id, view, tool, color, points, geometry, playerId, anchor } = input;
   return {
     id,
     type: 'anchored',
@@ -51,7 +51,6 @@ export function buildAnchoredDrawing(
     tool,
     color,
     playerId,
-    anchorFrame,
     points: points.map((p) => ({
       dx: (p.x - anchor.x) / geometry.width,
       dy: (p.y - anchor.y) / geometry.height,
