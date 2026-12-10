@@ -40,7 +40,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
           padding: "0 16px",
         }}
       >
-        {/* Bal oldal: Vissza gomb és Mérkőzés infók */}
+        {/* Left side: Back button and Match info */}
         <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
           <IconButton
             aria-label={t("common.back")}
@@ -57,7 +57,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
           </IconButton>
 
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-            {/* Hazai csapat */}
+            {/* Home team */}
             <Box
               sx={{
                 width: 16,
@@ -76,7 +76,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
               {homeTeam}
             </Typography>
 
-            {/* VS jelölő a kép stílusában  */}
+            {/* VS marker in the style of the image */}
             <Box
               sx={{
                 backgroundColor: theme.palette.action.selected,
@@ -90,7 +90,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
               VS
             </Box>
 
-            {/* Ellenfél csapat */}
+            {/* Opponent team */}
             <Typography
               sx={{
                 color: theme.palette.text.primary,
@@ -109,7 +109,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
               }}
             />
 
-            {/* Dátum  */}
+            {/* Date */}
             <Typography
               sx={{
                 color: theme.palette.text.secondary,
@@ -122,7 +122,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = React.memo(
           </Box>
         </Box>
 
-        {/* Jobb oldal: 2D kapcsoló */}
+        {/* Right side: 2D switch */}
         <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
           <IconButton
             onClick={onToggle2DView}

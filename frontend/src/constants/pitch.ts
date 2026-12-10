@@ -1,4 +1,5 @@
-// Pálya-méretek méterben (kispálya-arányok a 105x68-as nézethez).
+
+// Pitch dimensions in metres (small-sided pitch proportions for the 105x68 view).
 export const PITCH_W = 105;
 export const PITCH_H = 68;
 
@@ -15,11 +16,11 @@ export const CORNER_R = 1;
 export const PLAYER_RADIUS = 1.6;
 export const BALL_RADIUS = 0.9;
 
-// A látható terület a pályán túl a kapukat és némi margót is tartalmaz.
+// The visible area contains, beyond the pitch, the goals and some margin as well.
 export const PITCH_VIEW = { x: -3, y: -2, w: PITCH_W + 6, h: PITCH_H + 4 } as const;
 
-// A 2D nézet belső (logikai) felbontása. Fix, hogy a megjelenítés és a felvétel ugyanazt a képet
-// használja, és a rajzok normalizált koordinátái ne függjenek a képernyő méretétől.
+// The internal (logical) resolution of the 2D view. It is fixed, so that the display and the recording use the same image,
+// and the normalized coordinates of the drawings do not depend on the screen size.
 export const PX_PER_METER = 12;
 export const PITCH_CANVAS = {
   width: PITCH_VIEW.w * PX_PER_METER,

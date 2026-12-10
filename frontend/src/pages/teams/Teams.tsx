@@ -200,14 +200,14 @@ export const Teams = () => {
 
   return (
     <Container maxWidth="lg" sx={{ py: 6 }}>
-      {/* Oldal címe */}
+      {/* Page title */}
       <Stack
         direction="row"
         justifyContent="space-between"
         alignItems="center"
         sx={{ mb: 4 }}
       >
-        {/* Bal oldal: Cím és Számláló */}
+        {/* Left side: Title and Counter */}
         <Box>
           <Typography
             variant="h1"
@@ -221,7 +221,7 @@ export const Teams = () => {
             {t("sidebar.teams")}
           </Typography>
           <Typography variant="body1" sx={{ color: "text.secondary" }}>
-            {/* Dinamikusan kiírjuk a tömb hosszát */}
+            {/* We dynamically print the length of the array */}
             {isLoadingTeams
               ? t("common.loading")
               : `${teamTotal} ${t("teams.teams-available")}`}
@@ -231,7 +231,7 @@ export const Teams = () => {
         {activeView === ROLES.ADMIN && (
          
           <Stack direction="row" spacing={2}>
-            {/* Create Team gomb (Contained, élénk zöld) */}
+            {/* Create Team button (Contained, vivid green) */}
             <FilledActionButton
               startIcon={<AddIcon />}
               onClick={() => setIsCreateDialogOpen(true)}
@@ -254,7 +254,7 @@ export const Teams = () => {
         />
       )}
 
-      {/* Feltételes renderelés: Ha töltünk, Spinner, ha nem, kártyák */}
+      {/* Conditional rendering: if loading, a Spinner, if not, the cards */}
       {isLoadingTeams ? (
         <LoadingPage />
       ) : (

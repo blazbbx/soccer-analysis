@@ -4,6 +4,7 @@ import numpy as np
 from object_detection.match_settings import PitchDimensions
 
 
+
 class MinimapCalculator:
     """Maps image coordinates onto the pitch, in meters."""
 

@@ -14,7 +14,7 @@ export const TeamCardHeader = ({ team, isExpanded, onToggle}: { team: TeamCatalo
       justifyContent="space-between" 
       sx={{ mb: 3 }}
     >
-      {/* Bal oldal: Logó és Csapat infók */}
+      {/* Left side: Logo and Team info */}
       <Stack direction="row" alignItems="center" spacing={2}>
         <Box 
           sx={{ 
@@ -50,7 +50,7 @@ export const TeamCardHeader = ({ team, isExpanded, onToggle}: { team: TeamCatalo
         </Box>
       </Stack>
 
-      {/* Jobb oldal: W D L Pts statisztikák és a nyíl */}
+      {/* Right side: W D L Pts statistics and the arrow */}
       <Stack direction="row" alignItems="center" spacing={3}>        
         <IconButton sx={{ color: 'text.secondary' }} onClick={onToggle}>
           <KeyboardArrowUpIcon 

@@ -12,13 +12,13 @@ interface ClipRecorderProps {
   videoFps: number;
 }
 
-// A kimeneti keret mérete a felvétel alatt nem változik; a pályanézet arányosan illeszkedik bele.
+// The size of the output frame does not change during the recording; the pitch view fits into it proportionally.
 const FRAME = VIDEO_VIEW;
-// Ezt a színt a backend átlátszóvá kulcsolja (clip_renderer: colorkey 0xFF00FF).
+// The backend keys this colour out to transparent (clip_renderer: colorkey 0xFF00FF).
 const CHROMA_KEY = '#FF00FF';
 const PITCH_FILL = '#1a6b1a';
 
-// Felvétel közben az aktív nézet rétegeit rakja egy rejtett vászonra, amit a MediaRecorder rögzít.
+// During the recording it puts the layers of the active view onto a hidden canvas, which the MediaRecorder records.
 export function ClipRecorder({ videoSurface, pitchSurface, videoFps }: ClipRecorderProps) {
   const compositorRef = useRef<HTMLCanvasElement>(null);
   const { isRecording } = useRecording();
@@ -49,7 +49,7 @@ export function ClipRecorder({ videoSurface, pitchSurface, videoFps }: ClipRecor
         ctx.fillStyle = PITCH_FILL;
         ctx.fillRect(0, 0, FRAME.width, FRAME.height);
 
-        // A pályanézet mérete a meccs pályájától függ, ezért a vászonról olvassuk.
+        // The size of the pitch view depends on the pitch of the match, so we read it from the canvas.
         const sceneW = scene?.width || PITCH_CANVAS.width;
         const sceneH = scene?.height || PITCH_CANVAS.height;
         const scale = Math.min(FRAME.width / sceneW, FRAME.height / sceneH);

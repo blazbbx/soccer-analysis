@@ -11,8 +11,8 @@ export interface TrackingDataResult {
   isLoaded: boolean;
 }
 
-// Betölti a tracking JSON-t: az adatot a pillanatkép-forrásba teszi (ebből olvasnak a nézetek), az
-// eseményeket pedig címkékké alakítja.
+// Loads the tracking JSON: puts the data into the snapshot source (the views read from this), and
+// converts the events into labels.
 export const useTrackingData = (trackingDataUrl: string | undefined): TrackingDataResult => {
   const { initLabels } = useLabels();
   const snapshots = useFrameSnapshotSource();

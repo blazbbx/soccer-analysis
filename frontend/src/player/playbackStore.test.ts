@@ -218,7 +218,7 @@ describe('PlaybackStore tick-ek', () => {
   });
 
   describe('az idővonal kezdete', () => {
-    const START = 1024 / 48000; // hanggal az első kép ennyinél kezdődik
+    const START = 1024 / 48000; // with audio the first frame starts at this value
 
     it('az első képkocka betöltésekor kiolvassa, és minden tick viszi', () => {
       const video = new FakeFrameVideo();
@@ -233,7 +233,7 @@ describe('PlaybackStore tick-ek', () => {
 
     it('betöltés előtt 0, hang nélkül is 0', () => {
       const video = new FakeFrameVideo();
-      video.bufferedStart = START; // még nincs pufferelt adat, ezért nem látszik
+      video.bufferedStart = START; // there is no buffered data yet, so it is not visible
       const store = new PlaybackStore();
       store.attach(video);
       const ticks = collectTicks(store);

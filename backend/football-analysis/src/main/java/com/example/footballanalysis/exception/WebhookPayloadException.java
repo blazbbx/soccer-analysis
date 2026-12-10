@@ -1,10 +1,10 @@
 package com.example.footballanalysis.exception;
 
 /**
- * Hibás vagy hiányos webhook payload esetén dobjuk.
+ * Thrown for a faulty or incomplete webhook payload.
  *
- * Ha az eredeti parse-kivétel is elérhető, add meg cause paraméterként,
- * hogy a szerver logban teljes cause-lánc látszódjon.
+ * If the original parse exception is also available, pass it as the cause parameter,
+ * so that the full cause chain is visible in the server log.
  */
 public class WebhookPayloadException extends AppException {
     public WebhookPayloadException(String fallbackMessage) {
@@ -12,9 +12,9 @@ public class WebhookPayloadException extends AppException {
     }
 
     /**
-     * Cause-láncoló konstruktor.
-     * Korábban initCause(cause) volt – javítva: super(fallbackMessage, cause)
-     * − ugyanaz az indok, mint az ExternalServiceException esetén.
+     * Cause-chaining constructor.
+     * It used to be initCause(cause) – fixed: super(fallbackMessage, cause)
+     * − the same reason as in the case of ExternalServiceException.
      */
     public WebhookPayloadException(String fallbackMessage, Throwable cause) {
         super(fallbackMessage, cause);

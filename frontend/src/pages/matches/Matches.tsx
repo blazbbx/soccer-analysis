@@ -153,7 +153,7 @@ export const Matches = () => {
         )}
       </Box>
 
-      {/* Progress kijelzése, ha épp töltünk fel valamit */}
+      {/* Showing progress when something is currently being uploaded */}
       {isUploadingToMinio && (
         <Box sx={{ mb: 4, p: 2, bgcolor: "primary.light", borderRadius: 1 }}>
           <Typography

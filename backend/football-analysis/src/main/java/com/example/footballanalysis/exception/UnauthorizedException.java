@@ -1,7 +1,7 @@
 package com.example.footballanalysis.exception;
 
 /**
- * 401 Unauthorized – ha a kéréshez szükséges hitelesítés hiányzik vagy nem használható.
+ * 401 Unauthorized – when the authentication required for the request is missing or unusable.
  */
 public class UnauthorizedException extends AppException {
     public UnauthorizedException(String fallbackMessage) {

@@ -29,7 +29,7 @@ public class CupController {
     private final UserAccessService userAccessService;
 
     /**
-     * Új kupa létrehozása
+     * Create a new cup
      */
     @Operation(summary = "Új kupa létrehozása")
     @PostMapping
@@ -42,7 +42,7 @@ public class CupController {
     }
 
     /**
-     * Kupa lekérése azonosító alapján
+     * Get a cup by ID
      */
     @Operation(summary = "Kupa lekérése")
     @GetMapping("/{cupId}")
@@ -56,7 +56,7 @@ public class CupController {
     }
 
     /**
-     * Az összes kupa lekérése
+     * Get all cups
      */
     @Operation(summary = "Az összes kupa lekérése")
     @GetMapping
@@ -97,7 +97,7 @@ public class CupController {
     }
 
     /**
-     * Csapat hozzáadása a kupához
+     * Add a team to the cup
      */
     @Operation(summary = "Csapat hozzáadása a kupához")
     @PostMapping("/{cupId}/teams")
@@ -111,7 +111,7 @@ public class CupController {
     }
 
     /**
-     * Kupacsapat módosítása
+     * Update a cup team
      */
     @Operation(summary = "Kupacsapat módosítása")
     @PutMapping("/{cupId}/teams/{teamId}")
@@ -126,7 +126,7 @@ public class CupController {
     }
 
     /**
-     * Kupacsapat törlése
+     * Delete a cup team
      */
     @Operation(summary = "Kupacsapat törlése")
     @DeleteMapping("/{cupId}/teams/{teamId}")
@@ -140,7 +140,7 @@ public class CupController {
     }
 
     /**
-     * Meccs ütemezése a kupához
+     * Schedule a match for the cup
      */
     @Operation(summary = "Meccs ütemezése")
     @PostMapping("/{cupId}/matches")
@@ -154,7 +154,7 @@ public class CupController {
     }
 
     /**
-     * Meccs módosítása
+     * Update a match
      */
     @Operation(summary = "Meccs módosítása")
     @PutMapping("/{cupId}/matches/{matchId}")
@@ -169,7 +169,7 @@ public class CupController {
     }
 
     /**
-     * Meccs törlése
+     * Delete a match
      */
     @Operation(summary = "Meccs törlése")
     @DeleteMapping("/{cupId}/matches/{matchId}")
@@ -183,7 +183,7 @@ public class CupController {
     }
 
     /**
-     * Meccs eredményének rögzítése
+     * Record the result of a match
      */
     @Operation(summary = "Meccs eredményének rögzítése")
     @PutMapping("/{cupId}/matches/{matchId}/score")
@@ -227,7 +227,7 @@ public class CupController {
     }
 
     /**
-     * Valós meccs unlink (eltávolítás -> null)
+     * Unlink the real match (remove -> null)
      */
     @Operation(summary = "Valós meccs unlink")
     @DeleteMapping("/{cupId}/matches/{matchId}/real-match")
@@ -241,7 +241,7 @@ public class CupController {
     }
 
     /**
-     * Kupa tabellájának lekérése
+     * Get the standings table of the cup
      */
     @Operation(summary = "Kupa tabellájának lekérése")
     @GetMapping("/{cupId}/standings")
@@ -254,7 +254,7 @@ public class CupController {
     }
 
     /**
-     * Cup összes mérkőzésének lekérése
+     * Get all matches of the cup
      */
     @Operation(summary = "Cup mérkőzéseinek lekérése")
     @GetMapping("/{cupId}/matches")
@@ -267,7 +267,7 @@ public class CupController {
     }
 
     /**
-     * Cup összes csapatának lekérése
+     * Get all teams of the cup
      */
     @Operation(summary = "Cup csapatainak lekérése")
     @GetMapping("/{cupId}/teams")

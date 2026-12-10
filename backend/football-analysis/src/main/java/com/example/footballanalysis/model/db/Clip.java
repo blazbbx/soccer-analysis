@@ -28,7 +28,7 @@ public class Clip implements Persistable<UUID> {
     
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "coach_id")
-    private User createdBy;       // melyik felhasználó hozta létre a klippet
+    private User createdBy;       // which user created the clip
 
     private String name;
 

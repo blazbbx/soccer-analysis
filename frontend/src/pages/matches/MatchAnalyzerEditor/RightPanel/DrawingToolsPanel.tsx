@@ -31,7 +31,7 @@ export const DrawingToolsPanel: React.FC = () => {
   return (
     <Box sx={{ p: 2, borderBottom: `1px solid ${theme.palette.divider}`, display: 'flex', flexDirection: 'column', gap: 2 }}>
 
-      {/* Fejléc */}
+      {/* Header */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <EditIcon sx={{ color: '#00e676', fontSize: '18px' }} />
         <Typography sx={{ color: theme.palette.text.secondary, fontSize: '14px', fontWeight: 'bold' }}>
@@ -39,7 +39,7 @@ export const DrawingToolsPanel: React.FC = () => {
         </Typography>
       </Box>
 
-      {/* Eszközök (Tools) */}
+      {/* Tools */}
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
         {[
           { id: 'none', icon: <CloseIcon fontSize="small" /> },
@@ -105,7 +105,7 @@ export const DrawingToolsPanel: React.FC = () => {
         </Box>
       )}
 
-      {/* Színek (Colors) */}
+      {/* Colors */}
       <Stack direction="row" spacing={1.5} sx={{ mt: 1 }}>
         {DRAW_COLORS.map((color) => (
           <Box
@@ -125,7 +125,7 @@ export const DrawingToolsPanel: React.FC = () => {
         ))}
       </Stack>
 
-      {/* Akció gombok (Undo / Clear) */}
+      {/* Action buttons (Undo / Clear) */}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1 }}>
         <Button
           startIcon={<UndoIcon />}

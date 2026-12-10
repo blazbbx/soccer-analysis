@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Ezt küldjük a frontendnek user lekérdezéskor.
- * A password sosem kerül bele!
- * teams: csak Player és Coach esetén van kitöltve, Admin/Fan esetén null.
+ * This is what we send to the frontend when a user is queried.
+ * The password is never included!
+ * teams: filled in only for Player and Coach, null for Admin/Fan.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record UserResponse(
@@ -29,6 +29,6 @@ public record UserResponse(
         this(id, email, firstName, lastName, createdAt, teams, null, null);
     }
 
-    /** Egy csapat minimális adatai – csak Player/Coach válaszban jelenik meg */
+    /** Minimal data of a team – appears only in the Player/Coach response */
     public record TeamInfo(UUID id, String name) {}
 }

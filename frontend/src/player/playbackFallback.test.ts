@@ -12,8 +12,8 @@ function setup<V extends FakeVideo>(video: V) {
   return { scheduler, store, ticks };
 }
 
-// D8: a 2D nézetben a <video> el van rejtve, de a lejátszás megy; a böngésző ilyenkor
-// nem feltétlenül hív képkocka-visszahívást, a tick-eknek ettől függetlenül jönniük kell.
+// D8: in the 2D view the <video> is hidden, but the playback goes on; in that case the browser
+// does not necessarily call a frame callback, the ticks have to come regardless.
 describe('PlaybackStore rAF-tartalék', () => {
   it('ha a képkocka-visszahívás hallgat, lejátszás közben a rAF ad tick-et', () => {
     const video = new FakeFrameVideo();
@@ -22,7 +22,7 @@ describe('PlaybackStore rAF-tartalék', () => {
     video.advanceTime(0.5);
     scheduler.frame(200);
     expect(ticks.map((t) => t.mediaTime)).toEqual([0.5]);
-    // a tartalék a folytonos pozíciót olvassa, nem egy megjelenített képkocka idejét
+    // the fallback reads the continuous position, not the time of a displayed frame
     expect(ticks.map((t) => t.source)).toEqual(['position']);
   });
 

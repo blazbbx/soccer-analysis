@@ -1,11 +1,11 @@
 package com.example.footballanalysis.exception;
 
 /**
- * 502/503 jellegű külső integrációs hiba: MinIO, RabbitMQ, presigner, stb.
+ * 502/503-type external integration error: MinIO, RabbitMQ, presigner, etc.
  *
- * Ha az eredeti (kiváltó) kivétel is elérhető (pl. egy SDK IOException),
- * mindig add meg cause paraméterként – így getCause() helyesen ad vissza értéket,
- * és a cause megjelenik a szerver logban is.
+ * If the original (triggering) exception is also available (e.g. an SDK IOException),
+ * always pass it as the cause parameter – so getCause() returns a value correctly,
+ * and the cause also appears in the server log.
  */
 public class ExternalServiceException extends AppException {
     public ExternalServiceException(String fallbackMessage) {
@@ -13,11 +13,11 @@ public class ExternalServiceException extends AppException {
     }
 
     /**
-     * Cause-láncoló konstruktor.
-     * Korábban initCause(cause) volt – ez helytelen: az initCause() csak utólag köti be
-     * a cause-t, és egyes logolók/frameworkök nem veszik figyelembe megfelelően.
-     * Most super(fallbackMessage, cause) – az AppException(String, Throwable) konstruktort
-     * hívja, ami RuntimeException(String, Throwable)-n keresztül helyesen láncolja a cause-t.
+     * Cause-chaining constructor.
+     * It used to be initCause(cause) – this is wrong: initCause() binds the cause only afterwards,
+     * and some loggers/frameworks do not take it into account properly.
+     * Now it is super(fallbackMessage, cause) – it calls the AppException(String, Throwable) constructor,
+     * which chains the cause correctly through RuntimeException(String, Throwable).
      */
     public ExternalServiceException(String fallbackMessage, Throwable cause) {
         super(fallbackMessage, cause);

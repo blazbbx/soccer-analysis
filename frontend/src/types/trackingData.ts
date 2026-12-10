@@ -12,8 +12,8 @@ export interface TrackingEntry {
   y2: number;
   tx?: number;
   ty?: number;
-  // A frontend simítása (player/smoothing.ts) tölti ki, a backend JSON-ja nem tartalmazza: ha ezek megvannak,
-  // a `tx`/`ty` már a simított érték, a nyers pedig itt marad (összehasonlításhoz, mérésekhez).
+  // Filled in by the frontend smoothing (player/smoothing.ts), the JSON of the backend does not contain it: if these are present,
+  // `tx`/`ty` is already the smoothed value, and the raw one stays here (for comparison, for measurements).
   rawTx?: number;
   rawTy?: number;
 }
@@ -26,7 +26,7 @@ export interface BallEntry {
   y2: number;
   tx?: number;
   ty?: number;
-  // Mint a játékosnál: a frontend simítása tölti ki, a `tx`/`ty` ilyenkor már a simított érték.
+  // As for the player: filled in by the frontend smoothing, `tx`/`ty` is then already the smoothed value.
   rawTx?: number;
   rawTy?: number;
 }

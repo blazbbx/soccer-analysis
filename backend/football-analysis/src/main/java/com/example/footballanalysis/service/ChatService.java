@@ -60,14 +60,14 @@ public class ChatService {
     private static final int SHARED_CLIPS_LISTED = 20;
 
     /**
-     * Üzenet küldése egy csapatnak.
-     * 
-     * @param teamId a csapat azonosítója
-     * @param sender az üzenet küldője
-     * @param request az üzenet tartalma
-     * @return az elmentett üzenet DTO-ként
-     * @throws UnauthorizedException ha a felhasználónak nincs jogosultsága az adott csapathoz
-     * @throws NotFoundException ha a csapat vagy a felhasználó nem létezik
+     * Sends a message to a team.
+     *
+     * @param teamId the ID of the team
+     * @param sender the sender of the message
+     * @param request the content of the message
+     * @return the saved message as a DTO
+     * @throws UnauthorizedException if the user has no authorization for the given team
+     * @throws NotFoundException if the team or the user does not exist
      */
     @Transactional
     public ChatMessageResponse sendMessage(UUID teamId, User sender, ChatMessageRequest request) {
@@ -84,7 +84,7 @@ public class ChatService {
             throw new ForbiddenException("error.auth.forbidden", new Object[0], "Access denied to team");
         }
 
-        // Csapat meglétének ellenőrzése
+        // Checking that the team exists
         if (!teamRepository.existsById(teamId)) {
             throw new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found: " + teamId);
         }
@@ -106,7 +106,7 @@ public class ChatService {
 
         TeamMessage savedMessage = teamMessageRepository.save(teamMessage);
 
-        // Strukturált logolás
+        // Structured logging
         String traceId = MDC.get("traceId");
         log.atInfo()
                 .setMessage("Team message saved: teamId={}, senderId={}, messageId={}")
@@ -158,7 +158,7 @@ public class ChatService {
             throw new ForbiddenException("error.auth.forbidden", new Object[0], "Access denied to team");
         }
 
-        // Csapat meglétének ellenőrzése
+        // Checking that the team exists
         if (!teamRepository.existsById(teamId)) {
             throw new NotFoundException("error.team.not_found", new Object[]{teamId}, "Team not found: " + teamId);
         }
@@ -173,7 +173,7 @@ public class ChatService {
             );
         }
 
-        // +1 elemet kérünk, hogy ki tudjuk számolni a hasMore értéket.
+        // We ask for +1 element so that we can compute the hasMore value.
         PageRequest pageRequest = PageRequest.of(0, pageSize + 1);
         List<TeamMessage> messages = new ArrayList<>(after
                 ? teamMessageRepository.findMessagesAfter(teamId, afterCreatedAt, afterId, pageRequest)
@@ -270,7 +270,7 @@ public class ChatService {
     }
 
     /**
-     * A TeamMessage entitást ChatMessageResponse DTO-vá alakítja.
+     * Converts the TeamMessage entity into a ChatMessageResponse DTO.
      */
     private List<ChatMessageResponse> mapMessages(List<TeamMessage> messages) {
         if (messages.isEmpty()) {

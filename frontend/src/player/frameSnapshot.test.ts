@@ -45,18 +45,18 @@ describe('createFrameSnapshotSource', () => {
 
   it('az idővonal kezdetét levonja, és a megjelenített képkockát a pozíciótól eltérően kerekíti', () => {
     const video = new FakeFrameVideo();
-    video.bufferedStart = 0.02; // hanggal az első kép nem 0-nál kezdődik
+    video.bufferedStart = 0.02; // with audio the first frame does not start at 0
     const playback = new PlaybackStore();
     playback.attach(video);
     const source = createFrameSnapshotSource(playback, tracking);
     video.dispatchEvent(new Event('loadeddata'));
 
-    video.presentFrame(1.02); // a 50. képkocka ideje: (1,02 - 0,02) * 50 = 50
+    video.presentFrame(1.02); // the time of the 50th frame: (1.02 - 0.02) * 50 = 50
     expect(source.getSnapshot().frame).toBe(50);
 
-    video.currentTime = 1.0; // seeked: pozíció, (1,0 - 0,02) * 50 = 49 -> 49. képkocka
+    video.currentTime = 1.0; // seeked: position, (1.0 - 0.02) * 50 = 49 -> the 49th frame
     expect(source.getSnapshot().frame).toBe(49);
-    video.currentTime = 1.019; // 49,95 képkocka: a kép még a 49., a kerekítés 50-et mutatna
+    video.currentTime = 1.019; // 49.95 frames: the image is still the 49th, rounding would show 50
     expect(source.getSnapshot().frame).toBe(49);
   });
 

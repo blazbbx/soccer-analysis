@@ -8,7 +8,7 @@ export function useAnnotationStore(): AnnotationStore {
   return store;
 }
 
-// A műveleteket metódusként kell hívni (actions.undo(view)); a store zárványokból áll, destrukturálható is.
+// The actions have to be called as methods (actions.undo(view)); the store consists of closures, so it can also be destructured.
 export const useAnnotationActions = (): AnnotationActions => useAnnotationStore();
 
 export function useAnnotationState(): AnnotationState {

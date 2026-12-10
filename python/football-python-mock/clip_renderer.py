@@ -20,7 +20,7 @@ def run_cmd(args: list[str]) -> None:
         raise Exception(f"FFmpeg failed with code {result.returncode}")
 
 def get_video_info(path: str):
-    """Lekéri a videó szélességét, magasságát és FPS-ét."""
+    """Gets the width, height and FPS of the video."""
     cmd = [
         "ffprobe", "-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=width,height,r_frame_rate",
@@ -30,19 +30,19 @@ def get_video_info(path: str):
     data = json.loads(res.stdout)
     width = data['streams'][0]['width']
     height = data['streams'][0]['height']
-    # FPS kiszámítása (pl "30/1" -> 30)
+    # Computing the FPS (e.g. "30/1" -> 30)
     fps_raw = data['streams'][0]['r_frame_rate'].split('/')
     fps = float(fps_raw[0]) / float(fps_raw[1])
     return width, height, fps
 
 def build_aligned_base(base_path: str, sync_points: list, work_dir: Path) -> str:
-    # Whitespace tisztítás a type mezőkön (pl. "PAUSE  " -> "PAUSE")
+    # Whitespace cleanup on the type fields (e.g. "PAUSE  " -> "PAUSE")
     for sp in sync_points:
         sp['type'] = sp['type'].strip()
 
     sync_points.sort(key=lambda x: x['t'])
     
-    # 1. MEGTUDJUK AZ EREDETI MÉRETEKET
+    # 1. WE FIND OUT THE ORIGINAL DIMENSIONS
     width, height, fps = get_video_info(base_path)
     logger.info(f"Source video detected: {width}x{height} @ {fps} FPS")
 
@@ -58,7 +58,7 @@ def build_aligned_base(base_path: str, sync_points: list, work_dir: Path) -> str
 
         if curr['type'] in ['PLAY', 'SEEK']:
             speed = m_dur / t_dur if (m_dur > 0) else 1
-            # Eredeti felbontás és FPS megtartása
+            # Keeping the original resolution and FPS
             run_cmd([
                 "ffmpeg", "-y", "-ss", str(curr['m']), "-t", str(max(t_dur, m_dur)), "-i", base_path,
                 "-vf", f"setpts={1/speed}*PTS-STARTPTS,fps={fps},scale={width}:{height}",
@@ -66,7 +66,7 @@ def build_aligned_base(base_path: str, sync_points: list, work_dir: Path) -> str
             ])
         else: # PAUSE
             if curr.get('mode') == 'BOARD':
-                # BOARD mód: fekete képernyő (a webm overlay és hang fut rá)
+                # BOARD mode: black screen (the webm overlay and the audio run on it)
                 logger.info(f"Segment {i}: BOARD mode pause, generating black screen for {t_dur}s")
                 run_cmd([
                     "ffmpeg", "-y",
@@ -76,7 +76,7 @@ def build_aligned_base(base_path: str, sync_points: list, work_dir: Path) -> str
                     str(seg_path)
                 ])
             else:
-                # Normál PAUSE: képkimerevítés az eredeti felbontásban
+                # Normal PAUSE: freeze frame at the original resolution
                 run_cmd([
                     "ffmpeg", "-y", "-ss", str(curr['m']), "-i", base_path,
                     "-vf", f"format=yuv420p,loop=loop={int(t_dur*fps)}:size=1:start=0,scale={width}:{height},fps={fps}",
@@ -94,8 +94,8 @@ def build_aligned_base(base_path: str, sync_points: list, work_dir: Path) -> str
     return aligned_path
 
 def render_final(base_aligned: str, overlay: str, audio: str, output: str, has_audio: bool = True):
-    # A scale2ref továbbra is kell, mert a WebM (rajz) mérete eltérhet a meccsétől!
-    # colorkey: magenta (#FF00FF) hatter -> atlatszo, similarity=0.15 enye tores a tomoritesi artifactokra
+    # scale2ref is still needed, because the size of the WebM (drawing) may differ from that of the match!
+    # colorkey: magenta (#FF00FF) background -> transparent, similarity=0.15 slight tolerance for compression artifacts
     filter_complex = (
         "[1:v][0:v]scale2ref=w=iw:h=ih[ovl_scaled][base];"
         "[ovl_scaled]colorkey=color=0xFF00FF:similarity=0.15:blend=0.05[ovl_keyed];"
@@ -116,7 +116,7 @@ def render_final(base_aligned: str, overlay: str, audio: str, output: str, has_a
             "-movflags", "+faststart", output
         ])
 
-# ... (on_message és main marad a régi) ...
+# ... (on_message and main stay as before) ...
 
 def on_message(ch, method, properties, body):
     work_dir = None

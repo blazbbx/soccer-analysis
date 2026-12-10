@@ -12,8 +12,8 @@ export interface MarkerStyle {
   dashed?: boolean;
 }
 
-// A nézet geometriája: hogyan képződik le egy játékos a nézet vásznára, hol találja el egy kattintás,
-// és hogyan rajzolódik a jelölője. Az Annotation réteg ezen keresztül kezeli mindkét nézetet.
+// The geometry of the view: how a player is mapped onto the canvas of the view, where a click hits it,
+// and how its marker is drawn. The Annotation layer handles both views through this.
 export interface ViewGeometry {
   readonly width: number;
   readonly height: number;
@@ -82,7 +82,7 @@ export function createPitchGeometry(layout: PitchLayout): ViewGeometry {
 
 export const PITCH_GEOMETRY: ViewGeometry = createPitchGeometry(DEFAULT_PITCH_LAYOUT);
 
-// Átfedő jelölőknél a kisebb területű nyer (D7); egyenlő területnél a középponthoz közelebbi.
+// With overlapping markers the one with the smaller area wins (D7); with equal areas the one closer to the centre.
 export function pickPlayer(
   players: readonly TrackingEntry[],
   geometry: ViewGeometry,

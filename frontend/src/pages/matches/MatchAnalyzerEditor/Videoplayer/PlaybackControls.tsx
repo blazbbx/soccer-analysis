@@ -49,7 +49,7 @@ export const PlaybackControls = () => {
         borderTop: 'none',
       }}
     >
-      {/* Bal oldal: Lejátszás vezérlők */}
+      {/* Left side: Playback controls */}
       <Stack direction="row" spacing={1} alignItems="center">
         <IconButton size="small" sx={{ color: theme.palette.text.secondary, '&:hover': { color: theme.palette.text.primary } }} onClick={() => playback.skip(-5)}>
           <FastRewindIcon fontSize="small" />
@@ -72,7 +72,7 @@ export const PlaybackControls = () => {
           <FastForwardIcon fontSize="small" />
         </IconButton>
 
-        {/* Sebesség gombok */}
+        {/* Speed buttons */}
         <Stack direction="row" spacing={0.5} sx={{ ml: 3 }}>
           {speedOptions.map((rate) => (
             <Button
@@ -98,7 +98,7 @@ export const PlaybackControls = () => {
 
         {canRecord && (
           <>
-            {/* Mikrofon választó */}
+            {/* Microphone selector */}
             <Stack direction="row" spacing={0.5} alignItems="center" sx={{ ml: 1 }}>
               <MicIcon fontSize="small" sx={{ color: theme.palette.text.secondary }} />
               <Select
@@ -125,7 +125,7 @@ export const PlaybackControls = () => {
               </Select>
             </Stack>
 
-            {/* Record gomb */}
+            {/* Record button */}
             <IconButton
               onClick={handleRecordClick}
               sx={{
@@ -152,7 +152,7 @@ export const PlaybackControls = () => {
         )}
       </Stack>
 
-      {/* Jobb oldal: Hangerő és Idő */}
+      {/* Right side: Volume and Time */}
       <Stack direction="row" spacing={2} alignItems="center">
         <Stack direction="row" spacing={1} alignItems="center" sx={{ width: 120 }}>
           <IconButton

@@ -15,6 +15,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "users")
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -31,6 +32,7 @@ public class User {
     private String lastName;
 
     private LocalDateTime createdAt;
+
 
     @PrePersist
     public void prePersist() {

@@ -11,7 +11,7 @@ import type { ViewGeometry } from './viewGeometry';
 
 const MIN_SHAPE_LENGTH = 3;
 
-// Egy kattintás vagy elhanyagolható húzás nem rajz.
+// A click or a negligible drag is not a drawing.
 export function isMeaningfulStroke(tool: DrawingTool, points: readonly Point[]): boolean {
   if (points.length < 2) return false;
   if (tool === 'pen') return true;
@@ -64,7 +64,7 @@ export function resolveStaticPoints(drawing: StaticDrawing, geometry: ViewGeomet
 
 export interface ResolvedAnchored {
   points: Point[];
-  // 0 = a játékos a megjelenített képkockán látszik; > 0 = csak a közelben, ezért halványítva rajzoljuk.
+  // 0 = the player is visible on the displayed frame; > 0 = only nearby, so we draw it faded.
   gap: number;
 }
 

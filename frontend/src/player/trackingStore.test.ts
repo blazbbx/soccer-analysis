@@ -36,14 +36,14 @@ describe('timeToFrame', () => {
   });
 });
 
-// A számok egy mérésből valók: hanggal az idővonal 1024/48000 s-nál kezdődik, és a
-// megjelenített kép a pozíciónál nem későbbi legutóbbi képkocka.
+// The numbers are from a measurement: with audio the timeline starts at 1024/48000 s, and the
+// displayed image is the latest frame not later than the position.
 describe('timeToFrame az idővonal kezdetével', () => {
   const START = 1024 / 48000;
 
   it('megjelenített képkockánál a kezdetet levonja, és a legközelebbi képkockát adja', () => {
     expect(timeToFrame(5 / 30 + START, 30, START, 'frame')).toBe(5 + FRAME_OFFSET);
-    // kezdet nélkül ugyanez a tick egy képkockával későbbire mutatna (a mérés: 30 fps, hanggal, -1 eltérés)
+    // without the start, the same tick would point one frame later (the measurement: 30 fps, with audio, -1 offset)
     expect(timeToFrame(5 / 30 + START, 30)).toBe(6 + FRAME_OFFSET);
     expect(timeToFrame(5 / 50 + START, 50, START, 'frame')).toBe(5 + FRAME_OFFSET);
   });
@@ -105,7 +105,7 @@ describe('createTrackingStore', () => {
 });
 
 describe('createTrackingStore: a 2D koordináták simítása', () => {
-  // Egy játékos álló pozíciója körül kockánként ±0,3 egységet rezeg.
+  // A player jitters ±0.3 units frame by frame around its standing position.
   const jittery = (frame: number): TrackingEntry => ({
     ...player(frame, 1),
     tx: 10 + (frame % 2 ? 0.3 : -0.3),

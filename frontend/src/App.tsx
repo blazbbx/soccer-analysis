@@ -112,6 +112,7 @@ export default function App() {
         <Route path="/login" element={<Login/>}/>
 
         <Route element={<MainLayout />}>
+
           <Route path={ROUTE_ACCESS.dashboard.path} element={<DashBoard />} />
           {guardedRoute(ROUTE_ACCESS.children, <ChildProfilePage />)}
           {guardedRoute(ROUTE_ACCESS.matches, <Matches />)}

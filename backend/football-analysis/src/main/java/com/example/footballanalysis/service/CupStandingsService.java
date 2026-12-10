@@ -28,8 +28,8 @@ public class CupStandingsService {
     private final CupMatchRepository cupMatchRepository;
 
     /**
-     * Dinamikus standings kiszámítása a Cup-hoz a lejátszott mérkőzések alapján.
-     * A standings futásidőben kerül kiszámításra, nem tárolva.
+     * Dynamic computation of the standings of a Cup based on the matches played.
+     * The standings are computed at runtime, not stored.
      *
      * Sorrend: Pontszám (DESC) -> Gólkülönbség (DESC) -> Rúgott gól (DESC) -> Csapatnév (ABC, kis-nagybetű nélkül)
      * -> csapat-azonosító. Így teljes holtversenyben is mindig ugyanaz a sorrend; a helyezés a sor indexe.
@@ -51,7 +51,7 @@ public class CupStandingsService {
         cupMatchRepository.findByCup_IdAndPlayedTrue(cupId)
                 .forEach(match -> aggregateMatchResult(standingsMap, match));
 
-        // Konvertálás a response objektummá és rendezés
+        // Converting to the response object and sorting
         return standingsMap.values().stream()
                 .map(StandingsRowAccumulator::toResponse)
                 .sorted(STANDINGS_ORDER)
@@ -75,7 +75,7 @@ public class CupStandingsService {
             return;
         }
 
-        // Mezők frissítése
+        // Updating the fields
         homeAccum.incrementPlayed();
         awayAccum.incrementPlayed();
 
@@ -84,7 +84,7 @@ public class CupStandingsService {
         awayAccum.addGoalsFor(awayScore);
         awayAccum.addGoalsAgainst(homeScore);
 
-        // Győzelem/döntetlen/vereség logika
+        // Win/draw/loss logic
         if (homeScore > awayScore) {
             homeAccum.incrementWins();
             awayAccum.incrementLosses();

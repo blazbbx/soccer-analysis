@@ -16,7 +16,7 @@ export const EMPTY_SNAPSHOT: FrameSnapshot = {
   ball: undefined,
 };
 
-// A tick előtti állapot: a 0. képkockánál, az idővonal kezdetének ismerete nélkül.
+// The state before the tick: at frame 0, without knowing the start of the timeline.
 const EMPTY_TICK: FrameTick = { mediaTime: 0, source: 'position', timelineStart: 0 };
 
 export function buildSnapshot(tick: FrameTick, tracking: TrackingStore): FrameSnapshot {
@@ -37,7 +37,7 @@ export interface FrameSnapshotSource {
   dispose(): void;
 }
 
-// Tick-enként egyetlen közös pillanatkép (D3): minden nézet ugyanazt a képkockát látja.
+// One shared snapshot per tick (D3): every view sees the same frame.
 export function createFrameSnapshotSource(
   clock: FrameClock,
   initialTracking: TrackingStore = EMPTY_TRACKING_STORE,

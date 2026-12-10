@@ -7,6 +7,7 @@ import type { TeamResponse } from '../../../api/generated/model/teamResponse';
 import type { FieldDetectionPayload, GoalDetectionState } from '../hooks/useMatchUploadFlow';
 import { UploadDialog } from './UploadDialog';
 
+
 // The corner editor is a canvas, which jsdom does not draw. The real component reports the initial corners on mount
 // (CornerPreview.tsx: onChange(corners) in an effect); the stand-in imitates this, the rest (dragging, zooming) is not
 // part of the dialog's test.

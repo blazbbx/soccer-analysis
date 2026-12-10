@@ -98,7 +98,7 @@ public class MinioObjectCleanupService {
         }
     }
 
-    // Csapat törlésekor az összes hozzá tartozó meccs és clip MinIO objektumát is eltakarítja.
+    // When a team is deleted, it also cleans up the MinIO objects of all the matches and clips belonging to it.
     public void deleteMatchArtifactsForTeamDeletion(Collection<Match> matches, Collection<Clip> clips) {
         List<Target> targets = new ArrayList<>();
         if (matches != null) {

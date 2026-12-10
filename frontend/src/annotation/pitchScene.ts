@@ -25,7 +25,7 @@ export interface TeamColors {
 
 export const GOALKEEPER_COLOR = '#9e9e9e';
 
-// Csak akkor használjuk, ha egy bejegyzésnek nincs `team` mezője (pl. mock kimenet).
+// We use it only if an entry has no `team` field (e.g. mock output).
 const FALLBACK_PLAYER_COLORS = [
   '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
   '#1abc9c', '#e67e22', '#34495e', '#e91e63', '#00bcd4',
@@ -48,8 +48,8 @@ function colorFor(entry: TrackingEntry, teamColors?: TeamColors): string {
   return FALLBACK_PLAYER_COLORS[(entry.player_id - 1) % FALLBACK_PLAYER_COLORS.length];
 }
 
-// A pálya állandó háttere (csíkok, vonalak). Egyszer rajzoljuk egy külön canvasra, és képkockánként másoljuk.
-// Nem nagypályánál a vonalak helyett a pályatípus képe kerül a pályára, ha már betöltődött.
+// The constant background of the pitch (stripes, lines). We draw it once onto a separate canvas, and copy it frame by frame.
+// For a pitch type other than the full-size one, the image of the pitch type is drawn instead of the lines, once it has loaded.
 export function renderPitchBackground(ctx: CanvasRenderingContext2D, layout: PitchLayout): void {
   const { X, Y, S } = scaleFor(layout);
   const PITCH_W = layout.pitch.lengthInMeters;
@@ -129,7 +129,7 @@ export function renderPitchBackground(ctx: CanvasRenderingContext2D, layout: Pit
   ctx.stroke();
 }
 
-// A képkockánként változó rész: játékosok és labda.
+// The part that changes frame by frame: players and the ball.
 export function renderPitchActors(
   ctx: CanvasRenderingContext2D,
   snapshot: FrameSnapshot,

@@ -18,7 +18,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 
 const rms = (values: number[]) => Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length);
 
-// Egyenletes mozgás + kockánként előjelet váltó "rezgés".
+// Uniform motion + a "jitter" changing sign every frame.
 const line = (f: number) => ({ x: 5 + 0.1 * f, y: 30 - 0.05 * f });
 const jittery = (f: number, amp = 0.3) => at(f, 1, line(f).x + (f % 2 ? amp : -amp), line(f).y + (f % 2 ? -amp : amp));
 
@@ -58,7 +58,7 @@ describe('smoothPlayerPositions', () => {
   });
 
   it('az ablakon túl lévő (id-váltás utáni) pontokat nem érinti', () => {
-    // Két, egymástól 1 mp-re lévő ugyanazon id-s pont: egyik sem lát a másikból érdemi súlyt.
+    // Two points with the same id, 1 s apart from each other: neither sees meaningful weight from the other.
     const entries = [at(0, 1, 10, 10), at(50, 1, 80, 40)];
     const out = smoothPlayerPositions(entries, 50);
     expect(out[0].tx).toBeCloseTo(10, 9);
@@ -124,14 +124,14 @@ describe('smoothPlayerPositions', () => {
   });
 
   it('a szórás másodpercben van: ugyanaz a valódi mozgás 25 és 50 fps-nél közel azonos simítást kap', () => {
-    // Ugrás a 2. másodpercben (itt látszik a legjobban a simítás mértéke), 50 és 25 fps-en mintavételezve.
+    // A jump at the 2nd second (this is where the degree of smoothing is the most visible), sampled at 50 and 25 fps.
     const step = (fps: number) => range(0, 4 * fps).map((f) => at(f, 1, f / fps < 2 ? 10 : 20, 30));
     const at50 = smoothPlayerPositions(step(50), 50);
     const at25 = smoothPlayerPositions(step(25), 25);
-    // Ugyanaz a pillanat: 2,08 s = 50 fps-en a 104., 25 fps-en az 52. kocka.
+    // The same moment: 2.08 s = the 104th frame at 50 fps, the 52nd at 25 fps.
     const v50 = at50.find((e) => e.frame === 104)?.tx as number;
     const v25 = at25.find((e) => e.frame === 52)?.tx as number;
-    expect(v50).toBeGreaterThan(10); // tényleg simított (nem a nyers 20)
+    expect(v50).toBeGreaterThan(10); // really smoothed (not the raw 20)
     expect(v50).toBeLessThan(20);
     expect(Math.abs(v50 - v25)).toBeLessThan(0.3);
   });

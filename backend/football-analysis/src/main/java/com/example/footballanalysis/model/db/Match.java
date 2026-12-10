@@ -35,14 +35,14 @@ public class Match implements Persistable<UUID> {
     @Column(name = "away_team_name", length = 255)
     private String awayTeamName;
 
-    // Ki töltötte fel – Keycloak bevezetéséig null
+    // Who uploaded it – null until Keycloak was introduced
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "uploaded_by_user_id")
     private User uploadedBy;
 
-    // Meccs metaadatok
-    private LocalDateTime matchDate;  // mikor játszották
-    private Integer homeScore;        // végeredmény, manuálisan töltik ki
+    // Match metadata
+    private LocalDateTime matchDate;  // when it was played
+    private Integer homeScore;        // final score, filled in manually
     private Integer awayScore;
     @Column(name = "home_team_color", length = 100)
     private String homeTeamColor;
@@ -51,11 +51,11 @@ public class Match implements Persistable<UUID> {
     @Column(name = "referee_color", length = 100)
     private String refereeColor;
 
-    // MinIO / videó adatok
+    // MinIO / video data
     private String originalFileName;
     private String savedMinioFileName;
-    private String hlsManifestUrl;    // encoder worker állítja be
-    private String trackingDataUrl;   // ML worker állítja be
+    private String hlsManifestUrl;    // set by the encoder worker
+    private String trackingDataUrl;   // set by the ML worker
 
     // Field detection: defisheyed preview frame + corner polygon
     private String defishedImageUrl;

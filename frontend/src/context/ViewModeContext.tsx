@@ -9,7 +9,7 @@ interface ViewModeContextType {
 
 const ViewModeContext = createContext<ViewModeContextType | undefined>(undefined);
 
-// Az aktív nézet közös állapot: az elrendezés, az Annotation és a felvétel is ettől függ.
+// The active view is shared state: the layout, the Annotation and the recording all depend on it.
 export const ViewModeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [viewMode, setViewMode] = useState<ViewMode>('video');
   const toggleViewMode = useCallback(() => setViewMode((v) => (v === 'video' ? 'pitch' : 'video')), []);

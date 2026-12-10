@@ -29,7 +29,7 @@ export function drawStroke(
   else if (tool === 'circle' && points.length >= 2) drawCircle(ctx, points[0], points[1], color);
 }
 
-// A rajzok rétege (content): ez kerül a felvételbe.
+// The layer of the drawings (content): this is what ends up in the recording.
 export function renderContent(
   ctx: CanvasRenderingContext2D,
   args: {
@@ -59,7 +59,7 @@ export function renderContent(
   }
 }
 
-// A kezelőfelületi elemek rétege (chrome): jelölők, kiemelés, húzás közbeni előnézet. Sosem kerül a felvételbe.
+// The layer of the UI elements (chrome): markers, highlight, preview while dragging. It never ends up in the recording.
 export function renderChrome(
   ctx: CanvasRenderingContext2D,
   args: {

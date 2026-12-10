@@ -69,7 +69,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, RoutePermissionsConfig permissionsConfig, Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter) throws Exception {
         http
-            //CORS engedélyezése
+            //Enable CORS
         .cors(Customizer.withDefaults())
         .authorizeHttpRequests(auth -> {
             if (swaggerUiEnabled) {
@@ -118,7 +118,7 @@ public class SecurityConfig {
         return http.build();
     }
 
-    //CORS SZABÁLYOK
+    //CORS RULES
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();

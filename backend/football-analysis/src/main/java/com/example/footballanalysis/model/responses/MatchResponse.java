@@ -11,19 +11,19 @@ import java.util.UUID;
 
 public record MatchResponse(
         UUID id,
-        // Csapatok
+        // Teams
         UUID homeTeamId,
         String homeTeamName,
         UUID awayTeamId,
         String awayTeamName,
-        // Meccs metaadatok
+        // Match metadata
         String homeTeamColor,
         String awayTeamColor,
         String refereeColor,
         LocalDateTime matchDate,
         Integer homeScore,
         Integer awayScore,
-        // Videó
+        // Video
         String originalFileName,
         String hlsManifestUrl,
         String trackingDataUrl,
@@ -35,7 +35,7 @@ public record MatchResponse(
         // goals = the worker's detections until the user confirms, then the confirmed list.
         String goalDetectionStatus,
         List<Goal> goals,
-        // Státuszok
+        // Statuses
         String overallStatus,
         String mlStatus,
         String encodingStatus,

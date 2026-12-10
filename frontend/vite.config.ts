@@ -4,9 +4,9 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   test: {
-    // Két projekt, a fájlkiterjesztés dönti el, melyikbe tartozik egy teszt:
-    //  - unit: tiszta logika (store-ok, geometria, simítás), Node környezetben, DOM nélkül;
-    //  - components: React-komponensek, jsdom-ban, a közös setup-fájllal (src/testing/setup.ts).
+    // Two projects, the file extension decides which one a test belongs to:
+    //  - unit: pure logic (stores, geometry, smoothing), in a Node environment, without a DOM;
+    //  - components: React components, in jsdom, with the shared setup file (src/testing/setup.ts).
     projects: [
       {
         extends: true,
@@ -23,8 +23,8 @@ export default defineConfig({
           environment: 'jsdom',
           include: ['src/**/*.test.tsx'],
           setupFiles: ['src/testing/setup.ts'],
-          // Az @mui/icons-material gyűjtőmodulja (barrel) ~21 500 fájlt tölt be egyenként, az App-teszt importja emiatt
-          // ~22 másodperc; az előcsomagolás ezt egy fájlba vonja össze.
+          // The barrel module of @mui/icons-material loads ~21,500 files one by one, so the import of the App test takes
+          // ~22 seconds; pre-bundling merges this into one file.
           deps: { optimizer: { client: { enabled: true, include: ['@mui/icons-material'] } } },
         },
       },

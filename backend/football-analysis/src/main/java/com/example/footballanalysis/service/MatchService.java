@@ -78,7 +78,7 @@ public class MatchService {
     public Map<String, String> initiateMatchUpload(UploadMatchRequest request, User actor) {
         log.debug("Initiating match upload for file: {}", request.originalFilename());
 
-        // Kötelező mező validáció
+        // Required field validation
         if (request.originalFilename() == null || request.originalFilename().isBlank()) {
             throw new BadRequestException("validation.match.originalFilename.required", new Object[0], "Original filename is required.");
         }
@@ -87,14 +87,14 @@ public class MatchService {
         long fileSize = UploadSizes.require(request.fileSize(), maxVideoBytes);
 
         String originalFilename = request.originalFilename().trim();
-        // A színek ekkor még opcionálisak: a field detection javasolja, a felhasználó a sarkokkal
-        // együtt hagyja jóvá (confirmCornersAndStartProcessing).
+        // The colours are still optional at this point: the field detection proposes them, the user approves them together
+        // with the corners (confirmCornersAndStartProcessing).
         String homeTeamColor = normalizeOptionalColor(request.homeTeamColor());
         String awayTeamColor = normalizeOptionalColor(request.awayTeamColor());
         String refereeColor = normalizeOptionalColor(request.refereeColor());
         String awayTeamName = normalizeOptionalTeamName(request.awayTeamName());
 
-        // Ha van csapat ID, betöltjük – ha nincs (null), null marad
+        // If there is a team ID, we load it – if there is none (null), it stays null
         Team homeTeam = request.homeTeamId() != null
                 ? teamRepository.findById(request.homeTeamId())
                     .orElseThrow(() -> new NotFoundException("error.team.not_found", new Object[]{request.homeTeamId()}, "Team not found: " + request.homeTeamId()))
@@ -121,7 +121,7 @@ public class MatchService {
         match.setAwayTeam(awayTeam);
         match.setAwayTeamName(awayTeam != null ? awayTeam.getName() : awayTeamName);
 
-        // Meccs metaadatok (opcionális)
+        // Match metadata (optional)
         match.setMatchDate(request.matchDate());
         match.setHomeTeamColor(homeTeamColor);
         match.setAwayTeamColor(awayTeamColor);
@@ -504,7 +504,7 @@ public class MatchService {
 
     @Transactional
 public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDataRequest request, User actor) {
-    // 1. Meccs lekérése (hogy tudjuk, melyik fájlról van szó)
+    // 1. Fetching the match (so that we know which file we are talking about)
     Match match = matchRepository.findById(matchId)
         .orElseThrow(() -> new NotFoundException("error.match.not_found", new Object[]{matchId}, "Match not found: " + matchId));
 
@@ -520,7 +520,7 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
         throw new NotFoundException("error.match.tracking_not_found", new Object[]{matchId}, "Tracking data location not found for match: " + matchId);
     }
 
-        // Beolvassuk a 200.000 sort, kicseréljük a címkéket, és visszatöltjük (streaming módon)
+        // We read the 200,000 rows, replace the labels, and upload it back (in a streaming way)
         patchLabelData(location.bucket(), location.key(), labelData);
 
     auditEventService.record(
@@ -542,8 +542,8 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
 
         userAccessService.requireMatchManageAccess(actor, matchId);
 
-        // Előbb a kapcsolt clip rekordokat és a csapat-független meccsre mutató rekordokat töröljük,
-        // majd a MinIO objektumokat takarítjuk el a megmaradt metaadatok alapján.
+        // First we delete the linked clip records and the records pointing to the team-independent match,
+        // then we clean up the MinIO objects based on the remaining metadata.
         List<Clip> clips = clipRepository.findAllByMatch_IdIn(List.of(matchId));
 
         clipRepository.deleteAllByMatch_IdIn(List.of(matchId));
@@ -619,34 +619,34 @@ public MatchResponse updateTrackingLabelData(UUID matchId, UpdateTrackingLabelDa
             try (JsonParser parser = objectMapper.getFactory().createParser(stream);
                  JsonGenerator generator = objectMapper.getFactory().createGenerator(out)) {
 
-                // Gyökér objektum nyitása
+                // Opening the root object
                 if (parser.nextToken() != JsonToken.START_OBJECT) {
                     throw new BadRequestException("validation.match.tracking.invalid_format",
                             new Object[0], "Tracking payload must be a JSON object.");
                 }
                 generator.writeStartObject();
 
-                // Mezők másolása, labelData kihagyásával
+                // Copying the fields, leaving out labelData
                 while (parser.nextToken() != JsonToken.END_OBJECT) {
                     String fieldName = parser.currentName();
                     parser.nextToken(); // move to value
 
                     if ("labelData".equals(fieldName)) {
-                        parser.skipChildren(); // kihagyjuk a régit
+                        parser.skipChildren(); // we skip the old one
                     } else {
                         generator.writeFieldName(fieldName);
                         generator.copyCurrentStructure(parser);
                     }
                 }
 
-                // Új labelData hozzáfűzése
+                // Appending the new labelData
                 generator.writeFieldName("labelData");
                 generator.writeTree(newLabelData);
 
                 generator.writeEndObject();
             }
 
-            // Visszaírás S3-ba
+            // Writing back to S3
             byte[] result = out.toByteArray();
             s3Client.putObject(
                     PutObjectRequest.builder()

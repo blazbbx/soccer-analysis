@@ -1,5 +1,5 @@
-// A lassú fogyasztók (időkijelző, csúszka) így csak akkor renderelődnek újra, ha az érték tényleg
-// átlép egy lépcsőt, nem minden képkockánál.
+// The slow consumers (time display, slider) thus re-render only when the value really
+// crosses a step, not at every frame.
 export function quantizeTime(seconds: number, resolution: number): number {
   return resolution > 0 ? Math.floor(seconds / resolution) * resolution : seconds;
 }
