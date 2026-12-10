@@ -8,6 +8,7 @@ import {
 import { useAuth as useKeycloakAuth } from "react-oidc-context";
 import { type User } from "../types/auth";
 import { ROLES, type Role } from "../types/roles";
+import { KEYCLOAK_CLIENT_ID } from "../constants/auth";
 import { Box, CircularProgress } from "@mui/material";
 
 interface AuthContextType {
@@ -77,8 +78,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (!auth.isAuthenticated || !auth.user) return null;
 
     const decodedToken = parseJwt(auth.user.access_token);
-    const CLIENT_ID = "football-web-client";
-    const rawRoles: string[] = decodedToken?.resource_access?.[CLIENT_ID]?.roles ?? [];
+    const rawRoles: string[] = decodedToken?.resource_access?.[KEYCLOAK_CLIENT_ID]?.roles ?? [];
     const knownRoles = Object.values(ROLES);
     const roles = rawRoles.filter((role): role is Role => knownRoles.includes(role as Role));
 

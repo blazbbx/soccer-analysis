@@ -15,6 +15,7 @@ import { ViewProvider } from "./context/ViewContext.tsx";
 import { CustomThemeProvider } from "./context/ThemeContext.tsx";
 import { getKeycloakAuthority } from "./api/apiBase";
 import { SnackbarProvider } from "./context/SnackbarContext.tsx";
+import { KEYCLOAK_CLIENT_ID } from "./constants/auth.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AxiosError } from "axios";
 
@@ -22,7 +23,7 @@ const frontendUrl = import.meta.env.VITE_FRONTEND_URL || window.location.origin;
 
 const oidcConfig = {
   authority: getKeycloakAuthority(),
-  client_id: "football-web-client",
+  client_id: KEYCLOAK_CLIENT_ID,
   redirect_uri: frontendUrl,
   post_logout_redirect_uri: frontendUrl,
 
