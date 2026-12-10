@@ -378,6 +378,114 @@ class SseNotificationServiceTest {
         assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(8);
     }
 
+    @Test
+    void subscribeToTeamChat_theSameTabReplacesItsOwnConnection() {
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+        UUID tab = UUID.randomUUID();
+
+        SseEmitter first = sseNotificationService.subscribeToTeamChat(member, teamId, tab);
+        sseNotificationService.subscribeToTeamChat(member, teamId, tab);
+
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(1);
+        assertThat(sseNotificationService.openTeamChatConnections()).isEqualTo(1);
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(1);
+        // The old one is closed: completing it again changes nothing, and its place is not given back twice.
+        first.complete();
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(1);
+    }
+
+    /** The review's case: three tabs, two of them reloaded twice within a heartbeat, all under the limit of five. */
+    @Test
+    void subscribeToTeamChat_reloadsDoNotRunIntoTheUsersLimit() {
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+        UUID tabA = UUID.randomUUID();
+        UUID tabB = UUID.randomUUID();
+        UUID tabC = UUID.randomUUID();
+
+        for (UUID tab : List.of(tabA, tabB, tabC, tabA, tabB, tabA, tabB)) {
+            sseNotificationService.subscribeToTeamChat(member, teamId, tab);
+        }
+
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(3);
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(3);
+    }
+
+    @Test
+    void subscribeToTeamChat_anotherChatInTheSameTabClosesTheFirstOne() {
+        User member = parent();
+        UUID firstTeam = UUID.randomUUID();
+        UUID secondTeam = UUID.randomUUID();
+        UUID tab = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(member, firstTeam, tab);
+        sseNotificationService.subscribeToTeamChat(member, secondTeam, tab);
+
+        assertThat(sseNotificationService.openTeamChatConnections(firstTeam)).isZero();
+        assertThat(sseNotificationService.openTeamChatConnections(secondTeam)).isEqualTo(1);
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(1);
+    }
+
+    @Test
+    void subscribeToTeamChat_differentTabsStillGet429OverTheUsersLimit() {
+        sseNotificationService.maxOpenTeamChatsPerUser = 2;
+        User member = parent();
+        UUID teamId = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(member, teamId, UUID.randomUUID());
+        sseNotificationService.subscribeToTeamChat(member, teamId, UUID.randomUUID());
+
+        assertThatThrownBy(() -> sseNotificationService.subscribeToTeamChat(member, teamId, UUID.randomUUID()))
+                .isInstanceOf(TooManyRequestsException.class);
+        assertThat(sseNotificationService.openTeamChatConnectionsOf(member.getId())).isEqualTo(2);
+    }
+
+    @Test
+    void subscribeToTeamChat_theSameTabIdOfAnotherUserReplacesNothing() {
+        UUID teamId = UUID.randomUUID();
+        UUID tab = UUID.randomUUID();
+
+        sseNotificationService.subscribeToTeamChat(parent(), teamId, tab);
+        sseNotificationService.subscribeToTeamChat(parent(), teamId, tab);
+
+        assertThat(sseNotificationService.openTeamChatConnections(teamId)).isEqualTo(2);
+    }
+
+    /** A revoked connection keeps its place until the notice went out and it closed, then gives it back. */
+    @Test
+    void sendTeamHeartbeats_aRevokedConnectionKeepsItsPlaceUntilTheNoticeWentOut() throws Exception {
+        UUID teamId = UUID.randomUUID();
+        BlockingEmitter slow = new BlockingEmitter();
+        SseNotificationService service = new SseNotificationService(
+                matchRepository, userAccessService, teamRepository, objectMapper) {
+            @Override
+            SseEmitter newTeamChatEmitter() {
+                return slow;
+            }
+        };
+        try {
+            User removed = parent();
+            when(teamRepository.findUserIdsWithChatAccess(eq(teamId), eq(Set.of(removed.getId())))).thenReturn(List.of());
+            service.subscribeToTeamChat(removed, teamId);
+            slow.blocking = true;
+
+            service.sendTeamHeartbeats();
+            assertThat(slow.stuck.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(service.openTeamChatConnections()).isEqualTo(1);
+
+            slow.release.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (service.openTeamChatConnections() > 0 && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+            }
+            assertThat(service.openTeamChatConnections()).isZero();
+        } finally {
+            slow.release.countDown();
+            service.shutdownTeamSends();
+        }
+    }
+
     private static User admin() {
         User admin = TestHats.user(UserRole.ADMIN);
         admin.setId(UUID.randomUUID());

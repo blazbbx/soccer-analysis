@@ -42,6 +42,7 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -191,11 +192,29 @@ class TeamChatControllerAclWebMvcTest {
         UUID teamId = UUID.randomUUID();
         User coach = coach();
         given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
-        given(sseNotificationService.subscribeToTeamChat(coach, teamId)).willReturn(new SseEmitter());
+        given(sseNotificationService.subscribeToTeamChat(eq(coach), eq(teamId), isNull())).willReturn(new SseEmitter());
 
         mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach")))
                 .andExpect(status().isOk());
-        verify(sseNotificationService).subscribeToTeamChat(coach, teamId);
+        verify(sseNotificationService).subscribeToTeamChat(eq(coach), eq(teamId), isNull());
+    }
+
+    /** The tab id goes to the service; a malformed one is dropped, not refused. */
+    @Test
+    void subscribe_passesTheTabIdAndIgnoresAMalformedOne() throws Exception {
+        UUID teamId = UUID.randomUUID();
+        UUID tabId = UUID.randomUUID();
+        User coach = coach();
+        given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
+        given(sseNotificationService.subscribeToTeamChat(eq(coach), eq(teamId), any())).willReturn(new SseEmitter());
+
+        mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).param("tab", tabId.toString()).with(roleJwt("coach")))
+                .andExpect(status().isOk());
+        verify(sseNotificationService).subscribeToTeamChat(coach, teamId, tabId);
+
+        mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).param("tab", "not-a-uuid").with(roleJwt("coach")))
+                .andExpect(status().isOk());
+        verify(sseNotificationService).subscribeToTeamChat(eq(coach), eq(teamId), isNull());
     }
 
     /** At the open chat limit the browser's subscribe (Accept: text/event-stream) gets 503, which it retries. */
@@ -204,7 +223,7 @@ class TeamChatControllerAclWebMvcTest {
         UUID teamId = UUID.randomUUID();
         User coach = coach();
         given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
-        given(sseNotificationService.subscribeToTeamChat(coach, teamId)).willThrow(
+        given(sseNotificationService.subscribeToTeamChat(eq(coach), eq(teamId), isNull())).willThrow(
                 new CapacityExceededException("error.chat.live_full", null, "Too many team chats are open"));
 
         mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach"))
@@ -219,7 +238,7 @@ class TeamChatControllerAclWebMvcTest {
         UUID teamId = UUID.randomUUID();
         User coach = coach();
         given(userAccessService.resolveCurrentUser(any())).willReturn(coach);
-        given(sseNotificationService.subscribeToTeamChat(coach, teamId)).willThrow(
+        given(sseNotificationService.subscribeToTeamChat(eq(coach), eq(teamId), isNull())).willThrow(
                 new TooManyRequestsException("error.chat.too_many_per_user", null, "Too many team chats for this user"));
 
         mockMvc.perform(get("/api/teams/{id}/chat/subscribe", teamId).with(roleJwt("coach"))

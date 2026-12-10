@@ -8,6 +8,66 @@ const MAX_BACKOFF_MS = 30_000;
 const WATCHDOG_MS = 60_000;
 const CHAT_EVENT = 'TEAM_CHAT_MESSAGE';
 const ACCESS_REVOKED_EVENT = 'ACCESS_REVOKED';
+const TAB_ID_KEY = 'chatTabId';
+const TAB_CHANNEL = 'chat-tab';
+
+// How long a starting tab waits for a live tab to say its id is taken. The channel answers within a few ms.
+const TAB_HANDSHAKE_MS = 150;
+
+/**
+ * The id of this browser tab, sent with the subscription: the server replaces the tab's earlier connection with the
+ * new one, so reloads and chat switches do not pile up stale connections against the per-user limit. sessionStorage
+ * keeps it across reloads of the tab and is not shared with other tabs. A duplicated tab copies sessionStorage, so a
+ * starting tab announces its id and waits a moment before its first subscription. A tab with the same id answers
+ * "taken", and only a tab that has not settled yet takes a new id: a live tab keeps its id, which its open connection
+ * is registered under. Two duplicates starting together answer each other, so both move to new ids.
+ */
+let tabId: string | undefined;
+let settled = false;
+let tabIdReady: Promise<string> | undefined;
+
+const newTabId = (): string => {
+  const id = crypto.randomUUID();
+  try {
+    sessionStorage.setItem(TAB_ID_KEY, id);
+  } catch {
+    // Storage off: the id lives as long as the page.
+  }
+  return id;
+};
+
+const resolveTabId = (): Promise<string> => {
+  if (tabIdReady) return tabIdReady;
+  tabIdReady = new Promise((resolve) => {
+    let stored: string | null = null;
+    try {
+      stored = sessionStorage.getItem(TAB_ID_KEY);
+    } catch {
+      stored = null;
+    }
+    tabId = stored ?? newTabId();
+    const settle = () => {
+      settled = true;
+      resolve(tabId as string);
+    };
+    if (typeof BroadcastChannel === 'undefined') {
+      settle();
+      return;
+    }
+    const channel = new BroadcastChannel(TAB_CHANNEL);
+    channel.onmessage = (event: MessageEvent<{ type: string; id: string }>) => {
+      if (event.data?.id !== tabId) return;
+      if (event.data.type === 'hello') {
+        channel.postMessage({ type: 'taken', id: tabId });
+      } else if (event.data.type === 'taken' && !settled) {
+        tabId = newTabId();
+      }
+    };
+    channel.postMessage({ type: 'hello', id: tabId });
+    setTimeout(settle, TAB_HANDSHAKE_MS);
+  });
+  return tabIdReady;
+};
 
 /**
  * Live messages of the open team chat. Reconnects with backoff when the connection drops or goes
@@ -36,6 +96,9 @@ export const useTeamChatSSE = (
     let connection: AbortController | undefined;
 
     const connect = async () => {
+      // The first time only, a short wait: a duplicated tab must not subscribe with the copied id.
+      const tab = encodeURIComponent(await resolveTabId());
+      if (stopped) return;
       const token = sessionStorage.getItem('token');
       const authorization = token ? `Bearer ${token}` : undefined;
       const current = new AbortController();
@@ -48,7 +111,7 @@ export const useTeamChatSSE = (
 
       try {
         resetWatchdog();
-        const response = await fetch(`${getApiBaseUrl()}/api/teams/${teamId}/chat/subscribe`, {
+        const response = await fetch(`${getApiBaseUrl()}/api/teams/${teamId}/chat/subscribe?tab=${tab}`, {
           headers: {
             Accept: 'text/event-stream',
             ...(authorization ? { Authorization: authorization } : {}),
