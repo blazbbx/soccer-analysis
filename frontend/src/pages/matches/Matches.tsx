@@ -5,11 +5,12 @@ import {
   Stack,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { useNavigate } from "react-router-dom";
+import { generatePath, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useView } from "../../context/ViewContext";
 import { useChildScope } from "../../hooks/useChildScope";
 import { ROLES } from "../../types/roles";
+import { ROUTE_ACCESS } from "../../constants/routeAccess";
 
 
 import {
@@ -179,7 +180,9 @@ export const Matches = () => {
             <MatchCard
               key={match.id}
               match={match}
-              onOpen={(matchId) => navigate(`/matches/${matchId}`)}
+              onOpen={(matchId) => {
+                if (matchId) navigate(generatePath(ROUTE_ACCESS.matchAnalyzer.path, { id: matchId }));
+              }}
               onResumeCornerSelection={handleResumeCornerSelection}
               onDelete={canDeleteMatch(match) ? () => setDeleteTarget(match) : undefined}
             />

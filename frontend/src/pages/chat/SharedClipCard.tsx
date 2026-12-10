@@ -1,8 +1,9 @@
 import { Box, Typography } from '@mui/material';
 import OndemandVideoIcon from '@mui/icons-material/OndemandVideo';
-import { useNavigate } from 'react-router-dom';
+import { generatePath, useNavigate } from 'react-router-dom';
 import type { ChatClipSummary } from '../../api/generated/model';
 import { FROM_CHAT_STATE } from './chatNavigation';
+import { ROUTE_ACCESS } from '../../constants/routeAccess';
 
 interface SharedClipCardProps {
   clip: ChatClipSummary;
@@ -12,7 +13,7 @@ interface SharedClipCardProps {
 export const SharedClipCard = ({ clip }: SharedClipCardProps) => {
   const navigate = useNavigate();
   const open = () => {
-    if (clip.id) navigate(`/clip/${clip.id}`, { state: FROM_CHAT_STATE });
+    if (clip.id) navigate(generatePath(ROUTE_ACCESS.clipViewer.path, { clipId: clip.id }), { state: FROM_CHAT_STATE });
   };
 
   return (

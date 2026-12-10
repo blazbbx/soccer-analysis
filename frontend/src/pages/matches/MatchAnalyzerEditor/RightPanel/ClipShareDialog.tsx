@@ -13,6 +13,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import { useTranslation } from 'react-i18next';
+import { generatePath } from 'react-router-dom';
+import { ROUTE_ACCESS } from '../../../../constants/routeAccess';
 
 interface ClipShareDialogProps {
   open: boolean;
@@ -24,7 +26,7 @@ export const ClipShareDialog = ({ open, onClose, clipId }: ClipShareDialogProps)
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
-  const shareUrl = `${window.location.origin}/clip/${clipId}`;
+  const shareUrl = `${window.location.origin}${generatePath(ROUTE_ACCESS.clipViewer.path, { clipId })}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(shareUrl);

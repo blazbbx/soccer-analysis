@@ -28,6 +28,7 @@ import { useChildScope } from "../../hooks/useChildScope";
 import { ROLES } from "../../types/roles";
 import { type MatchResponse } from "../../api/generated/model/matchResponse";
 import { uploadStatus } from "../../constants/uploadStatus";
+import { ROUTE_ACCESS } from "../../constants/routeAccess";
 import { formatHomeworkDate, useHomeworkSummary } from "../../api/homework";
 import { APP_COLORS } from "../../constants/colors";
 import { StatusChip, type StatusTone } from "../../components/ui/StatusChip";
@@ -250,7 +251,7 @@ export function DashBoard() {
           label={t("dashboard.view-all")}
           size="small"
           icon={<ArrowForwardIcon sx={{ fontSize: "0.9rem !important", color: "inherit !important" }} />}
-          onClick={() => navigate(isClubAdmin ? "/clubs" : "/matches")}
+          onClick={() => navigate(isClubAdmin ? ROUTE_ACCESS.clubs.path : ROUTE_ACCESS.matches.path)}
           sx={{
             bgcolor: APP_COLORS.sideBarButton.activeBackGround,
             color: APP_COLORS.sideBarButton.active,

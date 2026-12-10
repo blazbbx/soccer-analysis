@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { acceptInviteOnce } from "./api/inviteAcceptOnce";
 import { acceptInviteWithDetails, getInviteDetails } from "./api/children";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -10,6 +10,7 @@ import { useAuth } from "./context/AuthContext";
 import { ROLES } from "./types/roles";
 import { useQueryClient } from "@tanstack/react-query";
 import { ViewRoute } from "./components/auth/ViewRoute";
+import { ROUTE_ACCESS, type RouteAccess } from "./constants/routeAccess";
 import { MY_VIEWS_QUERY_KEY } from "./api/me";
 import { MainLayout } from "./components/layout/Mainlayout";
 import { Teams } from "./pages/teams/Teams";
@@ -92,6 +93,13 @@ const PendingInviteHandler = () => {
 };
 
 
+// One route behind the view guard: the path and the allowed views both come from the same ROUTE_ACCESS entry.
+const guardedRoute = (access: RouteAccess, element: ReactElement) => (
+  <Route element={<ViewRoute allowedViews={access.roles} />}>
+    <Route path={access.path} element={element} />
+  </Route>
+);
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -104,116 +112,27 @@ export default function App() {
         <Route path="/login" element={<Login/>}/>
 
         <Route element={<MainLayout />}>
-          <Route path="/" element={<DashBoard />} />
-          <Route element={<ViewRoute allowedViews={[ROLES.PARENT]} />}>
-            <Route path="/children/:profileId" element={<ChildProfilePage />} />
-          </Route>
-
-          
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[
-                  ROLES.ADMIN,
-                  ROLES.CLUB_ADMIN,
-                  ROLES.COACH,
-                  ROLES.PLAYER, ROLES.PARENT,
-                  ROLES.FAN,
-                ]}
-              />
-            }
-          >
-            <Route path="/matches" element={<Matches />} />
-          </Route>
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[
-                  ROLES.ADMIN,
-                  ROLES.CLUB_ADMIN,
-                  ROLES.COACH,
-                  ROLES.PLAYER,
-                  ROLES.PARENT,
-                ]}
-              />
-            }
-          >
-            <Route path="/travel" element={<Travel />} />
-            <Route path="/homework" element={<Homework />} />
-            <Route path="/homework/assignments/:assignmentId" element={<AssignmentPage />} />
-          </Route>
-
-          <Route element={<ViewRoute allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH]} />}>
-            <Route path="/homework/new" element={<HomeworkEditor />} />
-            <Route path="/homework/:homeworkId" element={<HomeworkDetail />} />
-            <Route path="/homework/:homeworkId/edit" element={<HomeworkEditor />} />
-          </Route>
-
-          <Route
-            element={<ViewRoute allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT, ROLES.FAN]} />}
-          >
-            <Route path="/matches/:id" element={<MatchAnalyzer />} />
-          </Route>
-
-          <Route
-            element={<ViewRoute allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT, ROLES.FAN]} />}
-          >
-            <Route path="/clip/:clipId" element={<ClipViewer />} />
-          </Route>
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT, ROLES.FAN]}
-              />
-            }
-          >
-            <Route path="/user" element={<UserPage />} />
-          </Route>
-
-          <Route element={<ViewRoute allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN]} />}>
-            <Route path="/clubs" element={<Clubs />} />
-          </Route>
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[ROLES.ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT]}
-              />
-            }
-          >
-            <Route path="/teams" element={<Teams />} />
-          </Route>
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT]}
-              />
-            }
-          >
-            <Route path="/chat" element={<Chat />} />
-          </Route>
-
-          <Route
-            element={
-              <ViewRoute
-                allowedViews={[ROLES.ADMIN, ROLES.CLUB_ADMIN, ROLES.COACH, ROLES.PLAYER, ROLES.PARENT, ROLES.FAN]}
-              />
-            }
-          >
-            <Route path="/cups" element={<Cups />} />
-            <Route path="/cups/:cupId" element={<CupDetailPage />} />
-          </Route>
-
-          <Route element={<ViewRoute allowedViews={[ROLES.ADMIN]} />}>
-            <Route path="/admin" element={<AdminPage />} />
-          </Route>
+          <Route path={ROUTE_ACCESS.dashboard.path} element={<DashBoard />} />
+          {guardedRoute(ROUTE_ACCESS.children, <ChildProfilePage />)}
+          {guardedRoute(ROUTE_ACCESS.matches, <Matches />)}
+          {guardedRoute(ROUTE_ACCESS.matchAnalyzer, <MatchAnalyzer />)}
+          {guardedRoute(ROUTE_ACCESS.clipViewer, <ClipViewer />)}
+          {guardedRoute(ROUTE_ACCESS.user, <UserPage />)}
+          {guardedRoute(ROUTE_ACCESS.travel, <Travel />)}
+          {guardedRoute(ROUTE_ACCESS.homework, <Homework />)}
+          {guardedRoute(ROUTE_ACCESS.homeworkAssignment, <AssignmentPage />)}
+          {guardedRoute(ROUTE_ACCESS.homeworkNew, <HomeworkEditor />)}
+          {guardedRoute(ROUTE_ACCESS.homeworkDetail, <HomeworkDetail />)}
+          {guardedRoute(ROUTE_ACCESS.homeworkEdit, <HomeworkEditor />)}
+          {guardedRoute(ROUTE_ACCESS.clubs, <Clubs />)}
+          {guardedRoute(ROUTE_ACCESS.teams, <Teams />)}
+          {guardedRoute(ROUTE_ACCESS.chat, <Chat />)}
+          {guardedRoute(ROUTE_ACCESS.cups, <Cups />)}
+          {guardedRoute(ROUTE_ACCESS.cupDetail, <CupDetailPage />)}
+          {guardedRoute(ROUTE_ACCESS.admin, <AdminPage />)}
         </Route>
 
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to={ROUTE_ACCESS.dashboard.path} replace />} />
       </Routes>
     </BrowserRouter>
     </ErrorBoundary>

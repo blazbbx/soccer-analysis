@@ -21,6 +21,7 @@ import { ROLES } from "../../../types/roles";
 import { SaveClipDialog } from "./SaveClipDialog";
 import { useClipUpload } from "../../../services/recordingService";
 import { pitchDimensionsFor } from "../../../utils/pitchDimensions";
+import { ROUTE_ACCESS } from "../../../constants/routeAccess";
 
 export const MatchAnalyzerEditor = ({
   matchData,
@@ -80,7 +81,7 @@ export const MatchAnalyzerEditor = ({
         homeTeam={matchData.homeTeamName}
         awayTeam={matchData.awayTeamName}
         date={matchData.matchDate}
-        backPath="/matches"
+        backPath={ROUTE_ACCESS.matches.path}
         show2DView={showPitch}
         onToggle2DView={toggleViewMode}
       />
