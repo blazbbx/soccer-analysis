@@ -39,12 +39,12 @@ public class TeamChatController {
     private final UserAccessService userAccessService;
 
     /**
-     * Üzenet küldése az adott csapatnak.
+     * Sends a message to the given team.
      *
-     * @param teamId a csapat azonosítója
-     * @param request az üzenet tartalma
-     * @param jwt a hitelesítési token az aktuális felhasználó azonosításához
-     * @return a küldött üzenet DTO-ja
+     * @param teamId the ID of the team
+     * @param request the content of the message
+     * @param jwt the authentication token, used to identify the current user
+     * @return the DTO of the sent message
      */
     @Operation(summary = "Üzenet küldése a csapat chatjéhez")
     @PostMapping(value = "/{teamId}/chat", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -116,11 +116,11 @@ public class TeamChatController {
 
     /**
      * Team chat SSE subscription endpoint.
-     * A kliens ezt az endpoint-et használja az SSE kapcsolat létrehozásához.
+     * The client uses this endpoint to establish the SSE connection.
      *
-     * @param tab a böngészőlap azonosítója (opcionális): ugyanannak a lapnak az új feliratkozása lecseréli a régit
-     * @param jwt a hitelesítési token az aktuális felhasználó azonosításához
-     * @return az SseEmitter objektum az real-time üzenetek fogadásához
+     * @param tab the id of the browser tab (optional): a new subscription from the same tab replaces the old one
+     * @param jwt the authentication token, used to identify the current user
+     * @return the SseEmitter object for receiving real-time messages
      */
     @Operation(summary = "Team chat SSE kapcsolat létrehozása a megnyitott csapathoz")
     @GetMapping(value = "/{teamId}/chat/subscribe", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

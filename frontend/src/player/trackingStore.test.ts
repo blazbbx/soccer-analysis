@@ -36,6 +36,38 @@ describe('timeToFrame', () => {
   });
 });
 
+// The numbers are from a measurement: with audio the timeline starts at 1024/48000 s, and the
+// displayed image is the latest frame not later than the position.
+describe('timeToFrame az idővonal kezdetével', () => {
+  const START = 1024 / 48000;
+
+  it('megjelenített képkockánál a kezdetet levonja, és a legközelebbi képkockát adja', () => {
+    expect(timeToFrame(5 / 30 + START, 30, START, 'frame')).toBe(5 + FRAME_OFFSET);
+    // without the start, the same tick would point one frame later (the measurement: 30 fps, with audio, -1 offset)
+    expect(timeToFrame(5 / 30 + START, 30)).toBe(6 + FRAME_OFFSET);
+    expect(timeToFrame(5 / 50 + START, 50, START, 'frame')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('pozíciónál az alsó egész részt adja, nem kerekít a következő képkockára', () => {
+    expect(timeToFrame((5 + 0.75) / 30 + START, 30, START, 'position')).toBe(5 + FRAME_OFFSET);
+    expect(timeToFrame((5 + 0.75) / 30, 30, 0, 'position')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('hanggal a kocka pontos elejét még az előző képkocka mutatja (az idővonal kezdete miatt)', () => {
+    expect(timeToFrame(5 / 30, 30, START, 'position')).toBe(4 + FRAME_OFFSET);
+    expect(timeToFrame(5 / 50, 50, START, 'position')).toBe(3 + FRAME_OFFSET);
+  });
+
+  it('a böngésző mikroszekundumra kerekített idejénél (0,166666) nem esik vissza az előző képkockára', () => {
+    expect(timeToFrame(0.166666, 30, 0, 'position')).toBe(5 + FRAME_OFFSET);
+  });
+
+  it('az idővonal kezdete előtti időnél 0-t ad', () => {
+    expect(timeToFrame(0, 30, START, 'position')).toBe(0);
+    expect(timeToFrame(0, 30, START, 'frame')).toBe(0);
+  });
+});
+
 describe('createTrackingStore', () => {
   const store = createTrackingStore({
     videoFps: 50,
@@ -73,7 +105,7 @@ describe('createTrackingStore', () => {
 });
 
 describe('createTrackingStore: a 2D koordináták simítása', () => {
-  // Egy játékos álló pozíciója körül kockánként ±0,3 egységet rezeg.
+  // A player jitters ±0.3 units frame by frame around its standing position.
   const jittery = (frame: number): TrackingEntry => ({
     ...player(frame, 1),
     tx: 10 + (frame % 2 ? 0.3 : -0.3),
@@ -98,11 +130,24 @@ describe('createTrackingStore: a 2D koordináták simítása', () => {
     expect(entry.rawTx).toBeUndefined();
   });
 
-  it('a dobozt és a labdát nem simítja', () => {
+  it('a dobozt nem simítja, az egyedülálló labdapont a helyén marad', () => {
     const store = createTrackingStore(data);
     const entry = store.playersAt(30)[0];
     expect([entry.x1, entry.y1, entry.x2, entry.y2]).toEqual([0, 0, 10, 20]);
-    expect(store.ballAt(30)).toEqual({ ...ball(30), tx: 5.5, ty: 6.5 });
+    expect(store.ballAt(30)).toMatchObject({ ...ball(30), tx: 5.5, ty: 6.5 });
+  });
+
+  it('a labdát is simítja, smoothing: false esetén nem', () => {
+    const rezgo = Array.from({ length: 60 }, (_, frame) => ({ ...ball(frame), tx: 10 + (frame % 2 ? 0.3 : -0.3), ty: 20 }));
+    const withBall = { videoFps: 50, trackingData: [], ballData: rezgo };
+
+    const smoothed = createTrackingStore(withBall).ballAt(30);
+    expect(Math.abs((smoothed?.tx as number) - 10)).toBeLessThan(0.05);
+    expect(smoothed?.rawTx).toBeCloseTo(10 - 0.3, 9);
+
+    const raw = createTrackingStore(withBall, { smoothing: false }).ballAt(30);
+    expect(raw?.tx).toBeCloseTo(10 - 0.3, 9);
+    expect(raw?.rawTx).toBeUndefined();
   });
 
   it('a simított értéket adja a követő rajzok keresése is (ugyanaz az entry, mint a lejátszásé)', () => {

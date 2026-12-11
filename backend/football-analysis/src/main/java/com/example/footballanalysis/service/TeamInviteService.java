@@ -45,7 +45,7 @@ import java.util.UUID;
 public class TeamInviteService {
 
 
-    // --- Meghívó korlátok és lejárati idők alapértelmezései ---
+    // --- Defaults of the invitation limits and expiry times ---
     private static final int GENERATION_MAX_USES = 20;
     /** A coach invite gives staff rights over the team, so a leaked link must not make several coaches. */
     private static final int COACH_INVITE_MAX_USES = 1;
@@ -65,12 +65,12 @@ public class TeamInviteService {
     private final ExtraHatService extraHatService;
 
     /**
-    * Meghívó token generálása egy adott csapathoz egy bizonyos szerepkörre.
+     * Generates an invitation token for a given team for a certain role.
      *
-     * @param teamId A csapat egyedi azonosítója, amelyhez a meghívó készül.
-     * @param actor A hívást kezdeményező hitelesített felhasználó (User objektum).
-     * @param requestedRole A meghívott felhasználó kért szerepköre (alapértelmezetten PLAYER).
-     * @return Az elkészített meghívó tokent tartalmazó válasz.
+     * @param teamId The unique ID of the team the invitation is created for.
+     * @param actor The authenticated user who initiated the call (User object).
+     * @param requestedRole The requested role of the invited user (PLAYER by default).
+     * @return The response containing the created invitation token.
      */
     @Transactional
     public InviteTokenResponse generateInviteToken(UUID teamId, User actor, UserRole requestedRole, UserRole view) {
@@ -105,16 +105,16 @@ public class TeamInviteService {
     }
 
     /**
-     * Belső segédfüggvény: létrehozza a meghívó (TeamInvite) entitást az adatbázis számára.
-     * Megvizsgálja az actor User objektumot, hogy ADMIN jogkörrel rendelkezik-e.
-     * Ha nem ADMIN, akkor csak úgy engedi meghívni az új tagot, ha az actor beazonosítható, mint csapat edzője vagy játékosa.
+     * Internal helper: creates the invitation (TeamInvite) entity for the database.
+     * Examines the actor User object to see whether it has ADMIN authority.
+     * If it is not an ADMIN, it allows inviting the new member only if the actor can be identified as a coach or a player of the team.
      *
-     * @param teamId A csapat azonosítója.
-     * @param actor A hitelesített aktor (User objektum) a jogosultságok vizsgálatához.
-     * @param actorRoles Az actor szerepkörei.
-     * @param invitedRole A szerepkör, amellyel a felhasználót meghívják. ADMIN nem lehet.
-     * @param expiresAt A meghívó lejárati ideje.
-     * @return A mentésre kész TeamInvite entitás.
+     * @param teamId The ID of the team.
+     * @param actor The authenticated actor (User object), for checking the permissions.
+     * @param actorRoles The roles of the actor.
+     * @param invitedRole The role with which the user is invited. It cannot be ADMIN.
+     * @param expiresAt The expiry time of the invitation.
+     * @return The TeamInvite entity ready to be saved.
      */
     private TeamInvite createInviteEntity(UUID teamId, User actor, Set<String> actorRoles, InviteKind kind, UserRole view, LocalDateTime expiresAt) {
         UserRole invitedRole = kind.invitedRole();
@@ -165,7 +165,7 @@ public class TeamInviteService {
             default -> throw new ForbiddenException("error.auth.forbidden", new Object[0], "Access denied.");
         }
 
-        // Biztonsági okokból adminba nem hívhatunk meg senkit! Ezt kizárjuk.
+        // For security reasons we cannot invite anyone as an admin! We rule this out.
         if (invitedRole == UserRole.ADMIN) {
             throw new BadRequestException("error.team.invite.invalid_role", new Object[]{invitedRole}, "Invites cannot be created for ADMIN users.");
         }
@@ -208,10 +208,10 @@ public class TeamInviteService {
     }
 
     /**
-     * Segédfüggvény: Kinyeri az adott usertől a JWT formátumú Keycloak szimpla jogosultságait.
-     * Mind a realm_access, mind a resource_access kliens szintűeket összesíti egy sima listába.
+     * Helper: extracts the plain Keycloak permissions in JWT format from the given user.
+     * It collects both the realm_access and the resource_access client-level ones into a simple list.
      *
-     * @return A kinyert és normalizált szerepkörök (role-ok) halmaza.
+     * @return The set of the extracted and normalized roles.
      */
     private Set<String> extractActorRoles(User actor) {
         Set<String> roles = new LinkedHashSet<>();
@@ -245,11 +245,12 @@ public class TeamInviteService {
     }
 
 
+
     /**
-     * Lekérdezi egy aktív meghívó adatait a megadott token alapján.
+     * Gets the data of an active invitation by the given token.
      *
-     * @param token A meghívó egyedi, token formátumú azonosítója.
-     * @return A meghívó részletes adatait tartalmazó válasz DTO.
+     * @param token The unique, token-format identifier of the invitation.
+     * @return The response DTO containing the detailed data of the invitation.
      */
     @Transactional
     public TeamInviteResponse getInvite(String token) {
@@ -264,11 +265,11 @@ public class TeamInviteService {
     }
 
     /**
-     * Elfogad egy meghívót a token alapján, és hozzáadja az actor User-t a csapathoz.
+     * Accepts an invitation by the token and adds the actor User to the team.
      *
-     * @param token A meghívó egyedi tokenje.
-     * @param actor A hitelesített, meghívót elfogadó felhasználó (User objektum).
-     * @return A meghívó frissített adatait tartalmazó válasz.
+     * @param token The unique token of the invitation.
+     * @param actor The authenticated user accepting the invitation (User object).
+     * @return The response containing the updated data of the invitation.
      */
     @Transactional
     public TeamInviteResponse acceptInvite(String token, User actor) {

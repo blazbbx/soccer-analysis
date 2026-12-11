@@ -332,9 +332,9 @@ public class SseNotificationService {
      * Szétküld egy tetszőleges eseményt az adott csapat összes online tagjai közül azoknak,
      * akik jelenleg aktív SSE kapcsolattal rendelkeznek. Csak sorba teszi kapcsolatonként, nem vár a küldésre.
      *
-     * @param teamId    a csapat azonosítója
-     * @param eventType az esemény típusa
-     * @param data      az esemény adatai (pl. ChatMessageResponse)
+     * @param teamId    the ID of the team
+     * @param eventType the type of the event
+     * @param data      the data of the event (e.g. ChatMessageResponse)
      */
     public void broadcastToTeam(UUID teamId, String eventType, Object data) {
         Set<TeamChatConnection> live = teamEmitters.get(teamId);

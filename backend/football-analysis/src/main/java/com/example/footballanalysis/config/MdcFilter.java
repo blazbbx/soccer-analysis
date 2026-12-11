@@ -16,10 +16,10 @@ import java.util.regex.Pattern;
 import java.util.UUID;
 
 /**
- * Szűrő (Filter), amely minden bejövő HTTP kérésnél beállít egy egyedi 'traceId'-t az MDC-ben.
- * Ha a fejlécben érkezett 'X-Request-Id', azt használja, különben generál egy újat.
- * Az MDC-ben (Mapped Diagnostic Context) lévő érték minden olyan logban (Info, Debug, Error) 
- * automatikusan szerepelni fog, amely ehhez a szálhoz (thread) tartozik. 
+ * Filter that sets a unique 'traceId' in the MDC for every incoming HTTP request.
+ * If an 'X-Request-Id' arrived in the header, it uses that, otherwise it generates a new one.
+ * The value in the MDC (Mapped Diagnostic Context) will automatically appear in every log entry (Info, Debug, Error)
+ * that belongs to this thread.
  */
 @Slf4j
 @Component

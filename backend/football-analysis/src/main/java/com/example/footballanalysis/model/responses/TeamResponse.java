@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Ezt küldjük a frontendnek csapat lekérdezéskor.
- * Tartalmazza a játékosok és coachok nevét/id-jét – nincs rekurzió.
+ * This is what we send to the frontend when a team is queried.
+ * It contains the names/IDs of the players and coaches – no recursion.
  */
 public record TeamResponse(
         UUID id,

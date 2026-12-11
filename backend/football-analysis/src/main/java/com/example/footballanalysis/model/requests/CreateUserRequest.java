@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * Felhasználó létrehozásához szükséges adatok.
+ * Data required to create a user.
  * role: ADMIN | PLAYER | COACH | FAN
  */
 public record CreateUserRequest(

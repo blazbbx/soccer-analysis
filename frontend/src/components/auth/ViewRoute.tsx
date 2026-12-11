@@ -3,9 +3,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useView } from '../../context/ViewContext';
 import { Box, CircularProgress } from '@mui/material';
 import { type Role } from '../../types/roles';
+import { ROUTE_ACCESS } from '../../constants/routeAccess';
 
 interface ViewRouteProps {
-  allowedViews: Role[];
+  allowedViews: readonly Role[];
 }
 
 export const ViewRoute = ({ allowedViews }: ViewRouteProps) => {
@@ -25,7 +26,7 @@ export const ViewRoute = ({ allowedViews }: ViewRouteProps) => {
   }
 
   if (!activeView || !allowedViews.includes(activeView)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={ROUTE_ACCESS.dashboard.path} replace />;
   }
 
   return <Outlet />;

@@ -27,9 +27,9 @@ public class TeamInviteController {
     private final UserAccessService userAccessService;
 
     /**
-     * Konstruktor a TeamInviteController osztályhoz.
+     * Constructor of the TeamInviteController class.
      *
-     * @param teamInviteService A csapatmeghívókat kezelő szolgáltatás
+     * @param teamInviteService the service that manages the team invitations
      */
     public TeamInviteController(TeamInviteService teamInviteService, UserAccessService userAccessService) {
         this.teamInviteService = teamInviteService;
@@ -37,14 +37,14 @@ public class TeamInviteController {
     }
 
     /**
-    * Meghívó token létrehozása egy adott csapathoz.
-     * Csak 'COACH', 'PLAYER' vagy 'ADMIN' jogosultsággal rendelkező felhasználók számára elérhető.
-     * A meghívott szerepkör megadása kötelező.
+     * Creates an invitation token for a given team.
+     * Available only to users with the 'COACH', 'PLAYER' or 'ADMIN' authority.
+     * Specifying the invited role is mandatory.
      *
-     * @param teamId A csapat egyedi azonosítója (UUID)
-     * @param role A meghívott felhasználó szerepköre (opcionális)
-     * @param jwt A kérelmet indító hitelesített felhasználó JWT tokenje
-     * @return A generált meghívó tokent tartalmazó válasz
+     * @param teamId the unique ID of the team (UUID)
+     * @param role the role of the invited user (optional)
+     * @param jwt the JWT of the authenticated user who initiated the request
+     * @return a response containing the generated invitation token
      */
     @Operation(summary = "Meghívó token létrehozása egy csapathoz")
     @PostMapping( "/team-invites/{teamId}/invites")
@@ -57,10 +57,10 @@ public class TeamInviteController {
     }
 
     /**
-     * Meghívó link részleteinek és érvényességének lekérése a megadott token alapján.
+     * Gets the details and validity of an invitation link by the given token.
      *
-     * @param token A meghívóhoz tartozó egyedi biztonsági token
-     * @return A meghívó adatait és érvényességét tartalmazó válasz
+     * @param token the unique security token of the invitation
+     * @return a response containing the data and the validity of the invitation
      */
     @Operation(summary = "Meghívó link részleteinek lekérése")
     @GetMapping("/team-invites/{token}")
@@ -69,11 +69,11 @@ public class TeamInviteController {
     }
 
     /**
-     * Csatlakozás a csapathoz egy érvényes meghívó link (token) elfogadásával.
+     * Joins the team by accepting a valid invitation link (token).
      *
-     * @param token A meghívóhoz tartozó egyedi biztonsági token
-     * @param jwt A hitelesített, újonnan csatlakozó felhasználó JWT tokenje
-     * @return A sikeres csatlakozás részleteit és a csapat adatait tartalmazó válasz
+     * @param token the unique security token of the invitation
+     * @param jwt the JWT of the authenticated, newly joining user
+     * @return a response containing the details of the successful join and the data of the team
      */
     @Operation(summary = "Csatlakozás meghívó linkkel")
     @PostMapping("/team-invites/{token}/accept")

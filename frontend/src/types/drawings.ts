@@ -26,7 +26,6 @@ export interface StaticDrawing extends BaseDrawing {
 export interface AnchoredDrawing extends BaseDrawing {
   type: 'anchored';
   playerId: number;
-  anchorFrame: number;
   points: PlayerRelativePoint[];
 }
 

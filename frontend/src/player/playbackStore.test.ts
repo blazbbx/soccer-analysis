@@ -197,6 +197,95 @@ describe('PlaybackStore tick-ek', () => {
     expect(store.getLastTickTime()).toBe(0);
   });
 
+  it('a visszahívás tick-je megjelenített képkocka, az esemény-tick pozíció', () => {
+    const video = new FakeFrameVideo();
+    const store = new PlaybackStore();
+    store.attach(video);
+    const ticks = collectTicks(store);
+    video.presentFrame(0.5);
+    store.seek(2);
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(ticks.map((t) => t.source)).toEqual(['frame', 'position', 'position']);
+  });
+
+  it('a timeupdate-ből jövő tick pozíció', () => {
+    const video = new FakeVideo();
+    const store = new PlaybackStore();
+    store.attach(video);
+    const ticks = collectTicks(store);
+    video.dispatchEvent(new Event('timeupdate'));
+    expect(ticks.map((t) => t.source)).toEqual(['position']);
+  });
+
+  describe('az idővonal kezdete', () => {
+    const START = 1024 / 48000; // with audio the first frame starts at this value
+
+    it('az első képkocka betöltésekor kiolvassa, és minden tick viszi', () => {
+      const video = new FakeFrameVideo();
+      video.bufferedStart = START;
+      const store = new PlaybackStore();
+      store.attach(video);
+      const ticks = collectTicks(store);
+      video.dispatchEvent(new Event('loadeddata'));
+      video.presentFrame(START + 1 / 30);
+      expect(ticks.map((t) => t.timelineStart)).toEqual([START, START]);
+    });
+
+    it('betöltés előtt 0, hang nélkül is 0', () => {
+      const video = new FakeFrameVideo();
+      video.bufferedStart = START; // there is no buffered data yet, so it is not visible
+      const store = new PlaybackStore();
+      store.attach(video);
+      const ticks = collectTicks(store);
+      video.presentFrame(0.5);
+      expect(ticks.map((t) => t.timelineStart)).toEqual([0]);
+
+      const silent = new FakeFrameVideo();
+      const silentStore = new PlaybackStore();
+      silentStore.attach(silent);
+      const silentTicks = collectTicks(silentStore);
+      silent.dispatchEvent(new Event('loadeddata'));
+      expect(silentTicks.map((t) => t.timelineStart)).toEqual([0]);
+    });
+
+    it('késői csatolásnál (az első kép már betöltött) csatoláskor olvassa ki', () => {
+      const video = new FakeFrameVideo();
+      video.bufferedStart = START;
+      video.dispatchEvent(new Event('loadeddata'));
+      const store = new PlaybackStore();
+      store.attach(video);
+      const ticks = collectTicks(store);
+      video.presentFrame(START + 1 / 30);
+      expect(ticks.map((t) => t.timelineStart)).toEqual([START]);
+    });
+
+    it('nem az elejéről induló lejátszásnál nem olvassa ki újra (az első pufferelt tartomány nem az adatfolyam eleje)', () => {
+      const video = new FakeFrameVideo();
+      video.bufferedStart = START;
+      const store = new PlaybackStore();
+      store.attach(video);
+      const ticks = collectTicks(store);
+      video.dispatchEvent(new Event('loadeddata'));
+      video.advanceTime(600);
+      video.bufferedStart = 590;
+      video.dispatchEvent(new Event('loadeddata'));
+      expect(ticks.map((t) => t.timelineStart)).toEqual([START, START]);
+    });
+
+    it('újracsatoláskor nullázódik', () => {
+      const video = new FakeFrameVideo();
+      video.bufferedStart = START;
+      const store = new PlaybackStore();
+      store.attach(video);
+      video.dispatchEvent(new Event('loadeddata'));
+      const next = new FakeFrameVideo();
+      store.attach(next);
+      const ticks = collectTicks(store);
+      next.presentFrame(0.1);
+      expect(ticks.map((t) => t.timelineStart)).toEqual([0]);
+    });
+  });
+
   it('a leiratkozott feliratkozó nem kap tick-et', () => {
     const video = new FakeFrameVideo();
     const store = new PlaybackStore();

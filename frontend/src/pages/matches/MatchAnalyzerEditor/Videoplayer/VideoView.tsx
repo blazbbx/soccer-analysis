@@ -11,8 +11,8 @@ interface VideoViewProps {
   isHidden: boolean;
 }
 
-// A videónézet: a lejátszó <video> eleme és az Annotation réteg. A videó a nézetváltáskor is megy tovább,
-// ezért csak elrejtjük, nem szereljük le.
+// The video view: the <video> element of the player and the Annotation layer. The video keeps going on a view switch as well,
+// so we only hide it, we do not tear it down.
 export const VideoView = forwardRef<RecordingSurfaceHandle, VideoViewProps>(({ videoUrl, isHidden }, ref) => {
   const { isBuffering } = usePlaybackState();
   const layerRef = useRef<AnnotationLayerHandle>(null);

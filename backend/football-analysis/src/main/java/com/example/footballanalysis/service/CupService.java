@@ -259,6 +259,7 @@ public class CupService {
         if (request.homeScore() < 0 || request.awayScore() < 0) {
             throw new BadRequestException("error.validation.negative_score", new Object[]{}, "Scores cannot be negative");
         }
+
         match.setHomeScore(request.homeScore());
         match.setAwayScore(request.awayScore());
         match.setPlayed(true);
@@ -327,6 +328,7 @@ public class CupService {
                 String.format("Real match linked to cup match in cup '%s'", cup.getName()));
         return mapMatch(saved, actor);
     }
+
 
     @Transactional
     public CupMatchResponse unlinkRealMatch(UUID cupId, UUID matchId, User actor) {

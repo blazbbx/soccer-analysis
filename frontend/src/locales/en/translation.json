@@ -268,7 +268,9 @@
     "remove": "Remove",
     "confirm": "Confirm",
     "loading": "Loading...",
-    "vs": "vs"
+    "vs": "vs",
+    "back": "Back",
+    "close": "Close"
   },
   "roles": {
     "admin": "Admin",

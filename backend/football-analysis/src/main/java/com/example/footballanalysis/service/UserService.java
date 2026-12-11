@@ -59,9 +59,9 @@ public class UserService {
     private final PlatformAdminDirectory platformAdminDirectory;
 
     /**
-     * Visszaadja az összes regisztrált felhasználót a rendszerből.
+     * Returns all registered users from the system.
      *
-     * @return a felhasználók listája DTO formátumban
+     * @return the list of users in DTO format
      */
     @Transactional(readOnly = true)
     public UserPageResponse getAllUsers(Integer page, Integer size) {
@@ -94,11 +94,11 @@ public class UserService {
     }
 
     /**
-     * Lekérdez egy adott felhasználót az egyedi azonosítója (UUID) alapján.
+     * Queries a given user by their unique ID (UUID).
      *
-     * @param id a keresett felhasználó egyedi azonosítója
-     * @return a megtalált felhasználó adatai DTO formátumban
-     * @throws NotFoundException ha a megadott azonosítóval nem található felhasználó
+     * @param id the unique ID of the user being searched for
+     * @return the data of the found user in DTO format
+     * @throws NotFoundException if no user is found with the given ID
      */
     @Transactional(readOnly = true)
     public UserResponse getUser(UUID id) {
@@ -114,14 +114,14 @@ public class UserService {
     }
 
     /**
-     * Új felhasználót hoz létre a rendszerben a megadott adatok alapján.
-     * Ellenőrzi, hogy az e-mail cím foglalt-e, beállítja a kért jogosultsági szintet (szerepkört),
-     * és elmenti az új entitást az adatbázisba.
+     * Creates a new user in the system based on the given data.
+     * Checks whether the e-mail address is taken, sets the requested authorization level (role),
+     * and saves the new entity into the database.
      *
-     * @param req a létrehozandó felhasználó adatait tartalmazó kérés (DTO)
-     * @return a sikeresen létrehozott felhasználó adatai
-     * @throws FieldConflictException ha a megadott e-mail cím már létezik a rendszerben
-     * @throws BadRequestException ha a megadott szerepkör (role) ismeretlen
+     * @param req the request (DTO) containing the data of the user to be created
+     * @return the data of the successfully created user
+     * @throws FieldConflictException if the given e-mail address already exists in the system
+     * @throws BadRequestException if the given role is unknown
      */
     @Transactional
     public UserResponse createUser(CreateUserRequest req, Jwt jwt) {
@@ -129,8 +129,8 @@ public class UserService {
 
         UUID actorUserId = resolveCurrentUserId(jwt);
 
-        // Formátum/jelenlét validáció: a @Valid annotáció a Controller rétegben elvégzi.
-        // Itt csak az üzleti szabályokat ellenőrizzük.
+        // Format/presence validation: the @Valid annotation does it in the Controller layer.
+        // Here we only check the business rules.
         if (userRepository.findByEmail(req.email()).isPresent()) {
             throw new FieldConflictException("email",
                     "error.user.email.conflict", new Object[]{req.email()},
@@ -272,11 +272,11 @@ public class UserService {
     }
 
     /**
-     * Töröl egy felhasználót a rendszerből a megadott azonosító alapján.
+     * Deletes a user from the system by the given ID.
      *
-     * @param id a törlendő felhasználó egyedi azonosítója
-     * @param jwt az akciót végrehajtó felhasználó (admin) tokenje
-     * @throws NotFoundException ha a felhasználó nem létezik az adott UUID-vel
+     * @param id the unique ID of the user to be deleted
+     * @param jwt the token of the user (admin) performing the action
+     * @throws NotFoundException if the user does not exist with the given UUID
      */
     @Transactional
     public void deleteUser(UUID id, Jwt jwt) {
@@ -474,8 +474,8 @@ public class UserService {
      * használt UserResponse DTO objektummá. A felhasználó pontos alosztályától
      * (Player, Coach, Fan) függően kinyeri a vonatkozó csapattagságokat is.
      *
-     * @param user az adatbázisból kiolvasott User entitás
-     * @return a REST interfészen visszaadható DTO objektum
+     * @param user the User entity read from the database
+     * @return the DTO object that can be returned on the REST interface
      */
     // ── Entitás → DTO konverzió ───────────────────────────────────────────────
     private static String escapeLike(String value) {

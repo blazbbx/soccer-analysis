@@ -13,26 +13,26 @@ import java.util.UUID;
 public record UploadMatchRequest(
         @NotBlank(message = "{validation.match.originalFilename.required}")
         @Size(max = 255, message = "{validation.match.originalFilename.max}")
-        String originalFilename,   // kötelező
+        String originalFilename,   // required
 
-        UUID homeTeamId,           // opcionális
-        UUID awayTeamId,           // opcionális
+        UUID homeTeamId,           // optional
+        UUID awayTeamId,           // optional
 
         @Size(max = 255, message = "{validation.match.originalFilename.max}")
-        String awayTeamName,       // opcionális
+        String awayTeamName,       // optional
 
-        LocalDateTime matchDate,   // opcionális: mikor játszották
+        LocalDateTime matchDate,   // optional: when it was played
 
         // The jersey colors are optional at upload: the field-detection step suggests them and the
         // user confirms them together with the corners (ConfirmCornersRequest).
         @Size(max = 100, message = "{validation.match.color.max}")
-        String homeTeamColor,      // opcionális
+        String homeTeamColor,      // optional
 
         @Size(max = 100, message = "{validation.match.color.max}")
-        String awayTeamColor,      // opcionális
+        String awayTeamColor,      // optional
 
         @Size(max = 100, message = "{validation.match.color.max}")
-        String refereeColor,       // opcionális
+        String refereeColor,       // optional
 
         // Size of the video in bytes. Signed into the upload URL, so the stored file cannot be larger.
         @NotNull(message = "{validation.upload.size.required}")

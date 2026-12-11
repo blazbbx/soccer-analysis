@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 public class KeycloakConfig {
 
     @Bean
-    public Keycloak keycloak( // ezt használd majd user creation-nél a service-ben
+    public Keycloak keycloak( // use this later when creating users in the service
         @Value("${idp.keycloak.server-url}") String serverUrl,
         @Value("${idp.keycloak.realm}") String realm,
         @Value("${idp.keycloak.admin-client.id}") String clientId,

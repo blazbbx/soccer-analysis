@@ -11,7 +11,7 @@ import type { ViewGeometry } from './viewGeometry';
 
 const MIN_SHAPE_LENGTH = 3;
 
-// Egy kattintás vagy elhanyagolható húzás nem rajz.
+// A click or a negligible drag is not a drawing.
 export function isMeaningfulStroke(tool: DrawingTool, points: readonly Point[]): boolean {
   if (points.length < 2) return false;
   if (tool === 'pen') return true;
@@ -41,9 +41,9 @@ export function buildStaticDrawing({ id, view, tool, color, points, geometry }: 
 }
 
 export function buildAnchoredDrawing(
-  input: StrokeInput & { playerId: number; anchorFrame: number; anchor: Point },
+  input: StrokeInput & { playerId: number; anchor: Point },
 ): AnchoredDrawing {
-  const { id, view, tool, color, points, geometry, playerId, anchorFrame, anchor } = input;
+  const { id, view, tool, color, points, geometry, playerId, anchor } = input;
   return {
     id,
     type: 'anchored',
@@ -51,7 +51,6 @@ export function buildAnchoredDrawing(
     tool,
     color,
     playerId,
-    anchorFrame,
     points: points.map((p) => ({
       dx: (p.x - anchor.x) / geometry.width,
       dy: (p.y - anchor.y) / geometry.height,
@@ -65,7 +64,7 @@ export function resolveStaticPoints(drawing: StaticDrawing, geometry: ViewGeomet
 
 export interface ResolvedAnchored {
   points: Point[];
-  // 0 = a játékos a megjelenített képkockán látszik; > 0 = csak a közelben, ezért halványítva rajzoljuk.
+  // 0 = the player is visible on the displayed frame; > 0 = only nearby, so we draw it faded.
   gap: number;
 }
 

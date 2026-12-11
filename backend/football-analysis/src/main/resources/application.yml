@@ -682,7 +682,7 @@ react-app:
 
 
 # ==========================================
-# ALAPBEÁLLÍTÁSOK (Minden környezetben él)
+# BASE SETTINGS (apply in every environment)
 # ==========================================
 
 logging:
@@ -696,8 +696,8 @@ logging:
 
   structured:
     format:
-      # CSAK a fájlba kérjük alapértelmezetten a JSON-t (logstash)!
-      # A konzol beállítást itt nem piszkáljuk.
+      # By default we ask for JSON (logstash) ONLY in the file!
+      # We do not touch the console setting here.
       file: logstash
     json:
       add:
@@ -713,16 +713,16 @@ logging:
       clean-history-on-start: false
 ---
 # ==========================================
-# FEJLESZTŐI KÖRNYEZET (LOKÁLIS GÉP - DEV)
+# DEVELOPMENT ENVIRONMENT (LOCAL MACHINE - DEV)
 # ==========================================
 spring:
   config:
     activate:
-      on-profile: "default, dev" # Ha nincs profil megadva, ez él
+      on-profile: "default, dev" # This applies if no profile is given
 
 logging:
-  # Itt NINCS structured.format.console beállítás, 
-  # így a konzolon marad a gyönyörű, színes Spring Boot default szöveg!
+  # There is NO structured.format.console setting here,
+  # so the beautiful, colourful Spring Boot default text stays on the console!
   level:
     root: WARN
     app: INFO
@@ -737,7 +737,7 @@ logging:
 
 ---
 # ==========================================
-# ÉLES KÖRNYEZET (PROD)
+# PRODUCTION ENVIRONMENT (PROD)
 # ==========================================
 spring:
   config:
@@ -762,7 +762,7 @@ idp:
 logging:
   structured:
     format:
-      # Élesben viszont a konzolra IS JSON-t küldünk (Docker/Kubernetes miatt)
+      # In production, however, we send JSON to the console TOO (because of Docker/Kubernetes)
       console: logstash 
   level:
     root: WARN

@@ -16,10 +16,10 @@ import java.util.UUID;
 public interface TeamMessageRepository extends JpaRepository<TeamMessage, UUID> {
 
     /**
-     * Visszaadja az adott csapat legutolsó N üzenetét időrend szerint csökkentően sorrendben.
-     * @param teamId a csapat azonosítója
-     * @param pageable az oldalazási információ (limit)
-     * @return az üzenetek listája csökkentő időrendben
+     * Returns the latest N messages of the given team in descending chronological order.
+     * @param teamId the ID of the team
+     * @param pageable the paging information (limit)
+     * @return the list of messages in descending chronological order
      */
     @Query("SELECT tm FROM TeamMessage tm WHERE tm.teamId = :teamId ORDER BY tm.createdAt DESC, tm.id DESC")
     List<TeamMessage> findLatestMessagesByTeamId(@Param("teamId") UUID teamId, Pageable pageable);

@@ -1,5 +1,5 @@
 import type { BallEntry, TrackingEntry } from '../types/trackingData';
-import type { FrameClock } from './playbackStore';
+import type { FrameClock, FrameTick } from './playbackStore';
 import { EMPTY_TRACKING_STORE, timeToFrame, type TrackingStore } from './trackingStore';
 
 export interface FrameSnapshot {
@@ -16,10 +16,13 @@ export const EMPTY_SNAPSHOT: FrameSnapshot = {
   ball: undefined,
 };
 
-export function buildSnapshot(mediaTime: number, tracking: TrackingStore): FrameSnapshot {
-  const frame = timeToFrame(mediaTime, tracking.fps);
+// The state before the tick: at frame 0, without knowing the start of the timeline.
+const EMPTY_TICK: FrameTick = { mediaTime: 0, source: 'position', timelineStart: 0 };
+
+export function buildSnapshot(tick: FrameTick, tracking: TrackingStore): FrameSnapshot {
+  const frame = timeToFrame(tick.mediaTime, tracking.fps, tick.timelineStart, tick.source);
   return {
-    mediaTime,
+    mediaTime: tick.mediaTime,
     frame,
     players: tracking.playersAt(frame),
     ball: tracking.ballAt(frame),
@@ -34,21 +37,23 @@ export interface FrameSnapshotSource {
   dispose(): void;
 }
 
-// Tick-enként egyetlen közös pillanatkép (D3): minden nézet ugyanazt a képkockát látja.
+// One shared snapshot per tick (D3): every view sees the same frame.
 export function createFrameSnapshotSource(
   clock: FrameClock,
   initialTracking: TrackingStore = EMPTY_TRACKING_STORE,
 ): FrameSnapshotSource {
   let tracking = initialTracking;
   let snapshot: FrameSnapshot = EMPTY_SNAPSHOT;
+  let lastTick = EMPTY_TICK;
   const listeners = new Set<() => void>();
 
-  const publish = (mediaTime: number) => {
-    snapshot = buildSnapshot(mediaTime, tracking);
+  const publish = (tick: FrameTick) => {
+    lastTick = tick;
+    snapshot = buildSnapshot(tick, tracking);
     for (const listener of [...listeners]) listener();
   };
 
-  const unsubscribeClock = clock.subscribeFrame(({ mediaTime }) => publish(mediaTime));
+  const unsubscribeClock = clock.subscribeFrame(publish);
 
   return {
     subscribe(cb) {
@@ -61,7 +66,7 @@ export function createFrameSnapshotSource(
     getTracking: () => tracking,
     setTracking(next) {
       tracking = next;
-      publish(snapshot.mediaTime);
+      publish(lastTick);
     },
     dispose() {
       unsubscribeClock();

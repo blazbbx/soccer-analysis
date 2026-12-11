@@ -22,7 +22,7 @@ import {
   UnfoldMore as UnfoldMoreIcon,
   Check as CheckIcon,
 } from "@mui/icons-material";
-import { useLocation, useNavigate } from "react-router-dom";
+import { generatePath, useLocation, useNavigate } from "react-router-dom";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../context/AuthContext";
@@ -33,6 +33,7 @@ import { ThemeSwitcher } from "../ui/ThemeSwitcher";
 import { LanguageSwitcher } from "../ui/LanguageSwitcher";
 import { useTranslation } from "react-i18next";
 import { MENU_ITEMS, pathAllowedForView } from "../../constants/menuItems";
+import { ROUTE_ACCESS } from "../../constants/routeAccess";
 import { Logo } from "../ui/Logo";
 import { APP_COLORS } from "../../constants/colors";
 import { childClubAndTeamLabel, type ChildResponse } from "../../api/children";
@@ -153,7 +154,7 @@ export const Sidebar = () => {
     setActiveView(hat);
     setHatMenuAnchor(null);
     if (!pathAllowedForView(location.pathname, hat)) {
-      navigate("/");
+      navigate(ROUTE_ACCESS.dashboard.path);
     }
   };
 
@@ -307,7 +308,7 @@ export const Sidebar = () => {
                 setChildMenuAnchor(event.currentTarget);
                 return;
               }
-              navigate(`/children/${selectedChild.profileId}`);
+              navigate(generatePath(ROUTE_ACCESS.children.path, { profileId: selectedChild.profileId }));
             }}
             trailing={
               childrenList.length > 1 ? (
@@ -350,7 +351,7 @@ export const Sidebar = () => {
           name={userName}
           caption={activeView ? t(`roles.${activeView}`) : ""}
           active={location.pathname === "/user"}
-          onClick={() => navigate("/user")}
+          onClick={() => navigate(ROUTE_ACCESS.user.path)}
           trailingWhenCollapsed
           trailing={
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
@@ -412,7 +413,7 @@ export const Sidebar = () => {
                 select(child.profileId);
                 setChildMenuAnchor(null);
                 if (location.pathname.startsWith("/children/")) {
-                  navigate(`/children/${child.profileId}`);
+                  navigate(generatePath(ROUTE_ACCESS.children.path, { profileId: child.profileId }));
                 }
               }}
             >

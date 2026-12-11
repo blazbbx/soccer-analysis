@@ -14,7 +14,7 @@ import {
 import type { FrameSnapshot } from '../player/frameSnapshot';
 import type { TrackingEntry } from '../types/trackingData';
 import { getPlaceholderImage } from '../utils/pitchDimensions';
-import type { PitchLayout } from './pitchLayout';
+import { markerPx, type PitchLayout } from './pitchLayout';
 
 // The three colors the user confirms. The goalkeeper has none: it is drawn in a fixed color.
 export interface TeamColors {
@@ -25,7 +25,7 @@ export interface TeamColors {
 
 export const GOALKEEPER_COLOR = '#9e9e9e';
 
-// Csak akkor használjuk, ha egy bejegyzésnek nincs `team` mezője (pl. mock kimenet).
+// We use it only if an entry has no `team` field (e.g. mock output).
 const FALLBACK_PLAYER_COLORS = [
   '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6',
   '#1abc9c', '#e67e22', '#34495e', '#e91e63', '#00bcd4',
@@ -48,8 +48,8 @@ function colorFor(entry: TrackingEntry, teamColors?: TeamColors): string {
   return FALLBACK_PLAYER_COLORS[(entry.player_id - 1) % FALLBACK_PLAYER_COLORS.length];
 }
 
-// A pálya állandó háttere (csíkok, vonalak). Egyszer rajzoljuk egy külön canvasra, és képkockánként másoljuk.
-// Nem nagypályánál a vonalak helyett a pályatípus képe kerül a pályára, ha már betöltődött.
+// The constant background of the pitch (stripes, lines). We draw it once onto a separate canvas, and copy it frame by frame.
+// For a pitch type other than the full-size one, the image of the pitch type is drawn instead of the lines, once it has loaded.
 export function renderPitchBackground(ctx: CanvasRenderingContext2D, layout: PitchLayout): void {
   const { X, Y, S } = scaleFor(layout);
   const PITCH_W = layout.pitch.lengthInMeters;
@@ -129,15 +129,16 @@ export function renderPitchBackground(ctx: CanvasRenderingContext2D, layout: Pit
   ctx.stroke();
 }
 
-// A képkockánként változó rész: játékosok és labda.
+// The part that changes frame by frame: players and the ball.
 export function renderPitchActors(
   ctx: CanvasRenderingContext2D,
   snapshot: FrameSnapshot,
   layout: PitchLayout,
   teamColors?: TeamColors,
 ): void {
-  const { X, Y, S } = scaleFor(layout);
-  const playerR = S(PLAYER_RADIUS);
+  const { X, Y } = scaleFor(layout);
+  // The markers keep their size on the canvas whatever the pitch is (see markerPx); only their positions follow the pitch.
+  const playerR = markerPx(PLAYER_RADIUS);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `bold ${Math.max(8, Math.round(playerR))}px sans-serif`;
@@ -152,7 +153,7 @@ export function renderPitchActors(
     ctx.fillStyle = colorFor(entry, teamColors);
     ctx.fill();
     ctx.strokeStyle = 'white';
-    ctx.lineWidth = S(0.3);
+    ctx.lineWidth = markerPx(0.3);
     ctx.stroke();
 
     ctx.fillStyle = 'white';
@@ -162,11 +163,11 @@ export function renderPitchActors(
   const ball = snapshot.ball;
   if (ball && ball.tx != null && ball.ty != null) {
     ctx.beginPath();
-    ctx.arc(X(ball.tx), Y(ball.ty), S(BALL_RADIUS), 0, Math.PI * 2);
+    ctx.arc(X(ball.tx), Y(ball.ty), markerPx(BALL_RADIUS), 0, Math.PI * 2);
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = S(0.25);
+    ctx.lineWidth = markerPx(0.25);
     ctx.stroke();
   }
 }

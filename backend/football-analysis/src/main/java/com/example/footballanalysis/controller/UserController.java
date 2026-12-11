@@ -25,9 +25,9 @@ public class UserController {
     private final UserRegistrationService userRegistrationService;
 
     /**
-     * Visszaadja a rendszerben található összes felhasználót.
+     * Returns all users in the system.
      *
-     * @return Felhasználók listája.
+     * @return list of users.
      */
     @GetMapping
     public ResponseEntity<UserPageResponse> getAllUsers(
@@ -38,10 +38,10 @@ public class UserController {
     }
 
     /**
-     * Lekérdezi egy adott felhasználó adatait azonosító alapján.
+     * Gets the data of a given user by ID.
      *
-     * @param id A felhasználó egyedi azonosítója (UUID).
-     * @return A lekérdezett felhasználó adatai.
+     * @param id the unique ID of the user (UUID).
+     * @return the data of the fetched user.
      */
     @GetMapping("/{id}")
     public ResponseEntity<UserResponse> getUser(@PathVariable UUID id) {
@@ -49,13 +49,13 @@ public class UserController {
     }
 
     /**
-     * Új felhasználó adminisztrátori létrehozása a rendszerben.
+     * Creates a new user in the system as an administrator.
      * <p>
-     * Elvárt payload body: { "email": "...", "firstName": "...", "lastName": "...", "password": "...", "role": "PLAYER" }
+     * Expected payload body: { "email": "...", "firstName": "...", "lastName": "...", "password": "...", "role": "PLAYER" }
      *
-     * @param req A létrehozandó felhasználó adatait tartalmazó kérés.
-     * @param jwt A hitelesített felhasználó JWT tokenje.
-     * @return A sikeresen létrehozott felhasználó adatai.
+     * @param req the request containing the data of the user to be created.
+     * @param jwt the JWT of the authenticated user.
+     * @return the data of the successfully created user.
      */
     @PostMapping
     public ResponseEntity<UserResponse> createUser(@AuthenticationPrincipal Jwt jwt,
@@ -64,10 +64,10 @@ public class UserController {
     }
 
     /**
-     * Felhasználó regisztrációjának véglegesítése meghívó token (invite token) használatával.
+     * Finalizes the registration of a user using an invitation token (invite token).
      *
-     * @param req A regisztrációs adatokat és a tokent tartalmazó kérés.
-     * @return A sikeresen regisztrált felhasználó adatai (201 Created).
+     * @param req the request containing the registration data and the token.
+     * @return the data of the successfully registered user (201 Created).
      */
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(@Valid @RequestBody RegisterUserRequest req) {
@@ -82,11 +82,11 @@ public class UserController {
     }
 
     /**
-     * A bejelentkezett felhasználó saját profiljának frissítése.
+     * Updates the own profile of the signed-in user.
      *
-     * @param jwt A hitelesített felhasználó JWT tokenje.
-     * @param req A módosítandó adatok.
-     * @return A frissített felhasználó adatai.
+     * @param jwt the JWT of the authenticated user.
+     * @param req the data to be changed.
+     * @return the data of the updated user.
      */
     @PutMapping("/me")
     public ResponseEntity<UserResponse> updateMyProfile(@AuthenticationPrincipal Jwt jwt, @RequestBody UpdateUserRequest req) {
@@ -94,11 +94,11 @@ public class UserController {
     }
 
     /**
-     * Felhasználó törlése a rendszerből.
+     * Deletes a user from the system.
      *
-     * @param id A törlendő felhasználó egyedi azonosítója (UUID).
-     * @param jwt A hitelesített felhasználó JWT tokenje.
-     * @return Nem tartalmaz tartalmat (204 No Content).
+     * @param id the unique ID of the user to be deleted (UUID).
+     * @param jwt the JWT of the authenticated user.
+     * @return contains no content (204 No Content).
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteUser(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {

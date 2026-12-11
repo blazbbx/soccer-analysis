@@ -1,5 +1,14 @@
+// The time of the tick can be of two kinds, and so switching to a frame asks for two kinds of rounding (trackingStore.timeToFrame):
+//   'frame'    the exact time of a displayed frame (requestVideoFrameCallback `mediaTime`), the nearest frame;
+//   'position' a continuous playback position (seek, first frame, polling fallback, timeupdate), which can also
+//              be inside a frame; the displayed image is the latest frame not later than the position.
+export type TickSource = 'frame' | 'position';
+
 export interface FrameTick {
   readonly mediaTime: number;
+  readonly source: TickSource;
+  // The start of the timeline: the time of the first frame on the timeline of the player (see captureTimelineStart).
+  readonly timelineStart: number;
 }
 
 export interface FrameClock {
@@ -26,6 +35,7 @@ export interface PlaybackCommands {
 
 export interface VideoLike extends EventTarget {
   currentTime: number;
+  readonly buffered: { readonly length: number; start(index: number): number };
   readonly duration: number;
   readonly paused: boolean;
   playbackRate: number;
@@ -56,8 +66,8 @@ function browserScheduler(): PlaybackScheduler {
   };
 }
 
-// Ha lejátszás közben ennyi ideig nem jön képkocka-visszahívás, a böngésző valószínűleg nem jeleníti
-// meg a videót (például a 2D nézetben el van rejtve, D8), ezért a tick-eket a rAF-tartalék adja.
+// If no frame callback arrives for this long during playback, the browser probably does not display
+// the video (for example in the 2D view it is hidden, D8), so the ticks come from the rAF fallback.
 const FRAME_CALLBACK_SILENCE_MS = 100;
 
 const INITIAL_STATE: PlaybackState = {
@@ -81,12 +91,13 @@ const STATE_SYNC_EVENTS = [
 const BUFFERING_ON_EVENTS = ['waiting', 'seeking', 'stalled'] as const;
 const BUFFERING_OFF_EVENTS = ['playing', 'seeked', 'canplay'] as const;
 
-// A <video> elem az egyetlen igazságforrás (D1): a parancsok közvetlenül az elemre mennek, az állapot
-// és az idő pedig az elem eseményeiből jön vissza (D2).
+// The <video> element is the single source of truth (D1): the commands go directly to the element, and the state
+// and the time come back from the events of the element (D2).
 export class PlaybackStore implements PlaybackCommands, FrameClock {
   private video: VideoLike | null = null;
   private state: PlaybackState = INITIAL_STATE;
   private lastTickTime = 0;
+  private timelineStart = 0;
   private detachListeners: (() => void) | null = null;
   private readonly stateListeners = new Set<() => void>();
   private readonly frameListeners = new Set<(tick: FrameTick) => void>();
@@ -123,6 +134,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     this.detachListeners = null;
     this.video = video;
     this.lastTickTime = video?.currentTime ?? 0;
+    this.timelineStart = 0;
 
     if (!video) {
       this.setState(INITIAL_STATE);
@@ -130,6 +142,8 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     }
 
     this.detachListeners = this.listen(video);
+    // If the first frame has already loaded (late attachment), loadeddata is already over: we read it out now.
+    this.captureTimelineStart(video);
     this.syncFromVideo(video);
   }
 
@@ -178,10 +192,13 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     for (const type of BUFFERING_ON_EVENTS) on(type, () => this.setBuffering(true));
     for (const type of BUFFERING_OFF_EVENTS) on(type, () => this.setBuffering(false));
 
-    // Szünetelő seek vagy első kép után a képkocka-visszahívás nem feltétlenül fut, ezért ezek
-    // az események is tick-et adnak.
-    on('seeked', () => this.emitFrame(video.currentTime));
-    on('loadeddata', () => this.emitFrame(video.currentTime));
+    // After a paused seek or the first frame the frame callback does not necessarily run, so these
+    // events also produce a tick.
+    on('seeked', () => this.emitFrame(video.currentTime, 'position'));
+    on('loadeddata', () => {
+      this.captureTimelineStart(video);
+      this.emitFrame(video.currentTime, 'position');
+    });
 
     const hasFrameCallback = typeof video.requestVideoFrameCallback === 'function';
     let lastFrameCallbackAt = -Infinity;
@@ -193,7 +210,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         handle = video.requestVideoFrameCallback!((_now, metadata) => {
           if (!active) return;
           lastFrameCallbackAt = this.scheduler.now();
-          this.emitFrame(metadata.mediaTime);
+          this.emitFrame(metadata.mediaTime, 'frame');
           request();
         });
       };
@@ -215,7 +232,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         if (video.paused) return;
         const silenceMs = FRAME_CALLBACK_SILENCE_MS / Math.max(video.playbackRate, 0.1);
         const silent = !hasFrameCallback || scheduler.now() - lastFrameCallbackAt > silenceMs;
-        if (silent && video.currentTime !== this.lastTickTime) this.emitFrame(video.currentTime);
+        if (silent && video.currentTime !== this.lastTickTime) this.emitFrame(video.currentTime, 'position');
         frameHandle = requestFrame(fallbackFrame);
       };
       const start = () => {
@@ -229,7 +246,7 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
         frameHandle = null;
       });
     } else if (!hasFrameCallback) {
-      on('timeupdate', () => this.emitFrame(video.currentTime));
+      on('timeupdate', () => this.emitFrame(video.currentTime, 'position'));
     }
 
     return () => cleanups.forEach((cleanup) => cleanup());
@@ -264,9 +281,20 @@ export class PlaybackStore implements PlaybackCommands, FrameClock {
     for (const listener of [...this.stateListeners]) listener();
   }
 
-  private emitFrame(mediaTime: number): void {
+  // The start of the timeline is the time of the first frame on the timeline of the player. If the stream also contains audio,
+  // this is not 0: by the measurement it is 0.0213 s with audio (1024/48000 s, one AAC frame), 0 without audio, and frame 0 of
+  // the tracking data appears at this time. We read it out when the first frame loads (loadeddata), while standing at the start
+  // of the playback (currentTime = 0); elsewhere, for example when starting from a saved position, the start of the first
+  // buffered range is not the start of the stream, so the earlier value stays there.
+  private captureTimelineStart(video: VideoLike): void {
+    if (video.currentTime === 0 && video.buffered.length > 0) {
+      this.timelineStart = video.buffered.start(0);
+    }
+  }
+
+  private emitFrame(mediaTime: number, source: TickSource): void {
     this.lastTickTime = mediaTime;
-    const tick: FrameTick = { mediaTime };
+    const tick: FrameTick = { mediaTime, source, timelineStart: this.timelineStart };
     for (const listener of [...this.frameListeners]) listener(tick);
   }
 }

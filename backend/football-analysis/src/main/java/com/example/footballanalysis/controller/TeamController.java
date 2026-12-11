@@ -33,10 +33,10 @@ public class TeamController {
     private final UserAccessService userAccessService;
 
     /**
-     * Visszaadja a bejelentkezett felhasználó csapatait.
+     * Returns the teams of the signed-in user.
      *
-     * @param jwt a hitelesítési token, amelyből a szolgáltatás meghatározza a felhasználóhoz tartozó csapatokat
-     * @return a felhasználóhoz tartozó csapatok listája
+     * @param jwt the authentication token, from which the service determines the teams belonging to the user
+     * @return the list of teams belonging to the user
      */
     @GetMapping({"", "/me"})
     public ResponseEntity<List<TeamResponse>> getMyTeams(@AuthenticationPrincipal Jwt jwt,
@@ -58,10 +58,10 @@ public class TeamController {
     }
 
     /**
-     * Egy adott csapat lekérdezése azonosító alapján.
+     * Gets a single team by ID.
      *
-     * @param id a lekérdezni kívánt csapat egyedi azonosítója
-     * @return a lekérdezett csapat adatai
+     * @param id the unique ID of the team to be fetched
+     * @return the data of the fetched team
      */
     @GetMapping("/{id}")
     public ResponseEntity<TeamResponse> getTeam(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
@@ -70,11 +70,11 @@ public class TeamController {
     }
 
     /**
-     * Új csapat létrehozása.
+     * Creates a new team.
      *
-     * @param jwt a hitelesítési token
-     * @param request az új csapat létrehozásához szükséges adatok
-     * @return a létrehozott csapat adatai
+     * @param jwt the authentication token
+     * @param request the data needed to create the new team
+     * @return the data of the created team
      */
     @Operation(summary = "Új csapat létrehozása")
     @PostMapping
@@ -83,12 +83,12 @@ public class TeamController {
     }
 
     /**
-     * Meglévő csapat adatainak frissítése.
+     * Updates the data of an existing team.
      *
-     * @param id a frissíteni kívánt csapat azonosítója
-     * @param request a frissítendő adatok
-     * @param jwt a hitelesített felhasználó JWT tokenje
-     * @return a frissített csapat adatai
+     * @param id the ID of the team to be updated
+     * @param request the data to be updated
+     * @param jwt the JWT of the authenticated user
+     * @return the data of the updated team
      */
     @PutMapping("/{id}")
     public ResponseEntity<TeamResponse> updateTeam(@PathVariable UUID id,
@@ -99,11 +99,11 @@ public class TeamController {
     }
 
     /**
-     * Csapat törlése.
+     * Deletes a team.
      *
-     * @param id a törlendő csapat azonosítója
-     * @param jwt a hitelesített felhasználó JWT tokenje
-     * @return üres válasz a sikeres törlés után
+     * @param id the ID of the team to be deleted
+     * @param jwt the JWT of the authenticated user
+     * @return an empty response after a successful deletion
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteTeam(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) {
@@ -112,14 +112,14 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
-    // ── Játékos kezelés ───────────────────────────────────────────────────────
+    // ── Player management ─────────────────────────────────────────────────────
 
     /**
-     * Játékos hozzáadása a csapathoz.
+     * Adds a player to the team.
      *
-     * @param teamId a csapat azonosítója
-     * @param playerId a hozzáadandó játékos azonosítója
-     * @return üres válasz a sikeres hozzáadás után
+     * @param teamId the ID of the team
+     * @param playerId the ID of the player to be added
+     * @return an empty response after a successful addition
      */
     @Operation(summary = "Login nélküli játékosprofil a csapat keretére")
     @PostMapping("/{teamId}/player-profiles")
@@ -139,7 +139,7 @@ public class TeamController {
     }
 
     /**
-     * Játékos eltávolítása a csapatból.
+     * Removes a player from the team.
      *
      * @param teamId a csapat azonosítója
      * @param playerId az eltávolítandó játékosprofil azonosítója
@@ -152,14 +152,14 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
-    // ── Coach kezelés ─────────────────────────────────────────────────────────
+    // ── Coach management ──────────────────────────────────────────────────────
 
     /**
-     * Edző hozzáadása a csapathoz.
+     * Adds a coach to the team.
      *
-     * @param teamId a csapat azonosítója
-     * @param coachId a hozzáadandó edző azonosítója
-     * @return üres válasz a sikeres hozzáadás után
+     * @param teamId the ID of the team
+     * @param coachId the ID of the coach to be added
+     * @return an empty response after a successful addition
      */
     @PostMapping("/{teamId}/coaches/{coachId}")
     public ResponseEntity<Void> addCoach(@PathVariable UUID teamId, @PathVariable UUID coachId, @AuthenticationPrincipal Jwt jwt) {
@@ -169,11 +169,11 @@ public class TeamController {
     }
 
     /**
-     * Edző eltávolítása a csapatból.
+     * Removes a coach from the team.
      *
-     * @param teamId a csapat azonosítója
-     * @param coachId az eltávolítandó edző azonosítója
-     * @return üres válasz a sikeres eltávolítás után
+     * @param teamId the ID of the team
+     * @param coachId the ID of the coach to be removed
+     * @return an empty response after a successful removal
      */
     @DeleteMapping("/{teamId}/coaches/{coachId}")
     public ResponseEntity<Void> removeCoach(@PathVariable UUID teamId, @PathVariable UUID coachId, @AuthenticationPrincipal Jwt jwt) {
@@ -182,14 +182,14 @@ public class TeamController {
         return ResponseEntity.noContent().build();
     }
 
-    // ── Fan kezelés ─────────────────────────────────────────────────────────
+    // ── Fan management ──────────────────────────────────────────────────────
 
     /**
-     * Szurkoló hozzáadása a csapathoz.
+     * Adds a fan to the team.
      *
-     * @param teamId a csapat azonosítója
-     * @param fanId a hozzáadandó szurkoló azonosítója
-     * @return üres válasz a sikeres hozzáadás után
+     * @param teamId the ID of the team
+     * @param fanId the ID of the fan to be added
+     * @return an empty response after a successful addition
      */
     @PostMapping("/{teamId}/fans/{fanId}")
     public ResponseEntity<Void> addFan(@PathVariable UUID teamId, @PathVariable UUID fanId, @AuthenticationPrincipal Jwt jwt) {
@@ -199,11 +199,11 @@ public class TeamController {
     }
 
     /**
-     * Szurkoló eltávolítása a csapatból.
+     * Removes a fan from the team.
      *
-     * @param teamId a csapat azonosítója
-     * @param fanId az eltávolítandó szurkoló azonosítója
-     * @return üres válasz a sikeres eltávolítás után
+     * @param teamId the ID of the team
+     * @param fanId the ID of the fan to be removed
+     * @return an empty response after a successful removal
      */
     @DeleteMapping("/{teamId}/fans/{fanId}")
     public ResponseEntity<Void> removeFan(@PathVariable UUID teamId, @PathVariable UUID fanId, @AuthenticationPrincipal Jwt jwt) {

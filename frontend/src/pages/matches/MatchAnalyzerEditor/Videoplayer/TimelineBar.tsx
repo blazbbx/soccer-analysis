@@ -9,8 +9,8 @@ export const TimelineBar: React.FC = () => {
   const playback = usePlaybackCommands();
   const theme = useTheme();
 
-  // Húzás közben a csúszka a mutatót követi, nem a videót, amely a seek-ek miatt le van maradva.
-  // Elengedés után a húzott érték addig marad, amíg a videó új időt nem jelent.
+  // While dragging, the slider follows the pointer, not the video, which lags behind because of the seeks.
+  // After release, the dragged value stays until the video reports a new time.
   const [drag, setDrag] = useState<{ value: number; releasedAt: number | null } | null>(null);
   const shownTime =
     drag && (drag.releasedAt === null || drag.releasedAt === mediaTime) ? drag.value : mediaTime;

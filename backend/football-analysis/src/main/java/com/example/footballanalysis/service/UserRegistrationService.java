@@ -43,15 +43,15 @@ public class UserRegistrationService {
     private final TeamRepository teamRepository;
 
     /**
-     * Egy új felhasználó regisztrációját és egy csapathoz való meghívásának érvényesítését hajtja végre.
-     * Ellenőrzi, hogy a meghívó token érvényes-e, létrehozza a felhasználót a Keycloak-ban és a helyi
-     * adatbázisban, majd a megfelelő szerepkör (játékos, edző, rajongó) szerint hozzárendeli a felhasználót
-     * a csapathoz. Hiba esetén visszavonja (törli) a Keycloak regisztrációt.
+     * Performs the registration of a new user and the validation of its invitation to a team.
+     * Checks that the invitation token is valid, creates the user in Keycloak and in the local
+     * database, then assigns the user to the team according to the appropriate role (player, coach, fan).
+     * In case of an error it reverts (deletes) the Keycloak registration.
      *
-     * @param request a regisztrációhoz szükséges adatok (például email, jelszó, név, meghívó token)
-     * @return a regisztrált és mentett felhasználó adatai
-     * @throws FieldConflictException ha a megadott e-mail címmel már regisztráltak
-     * @throws RuntimeException különböző egyedi kivételek (pl. lejárt token) esetén, mely kiváltja a Keycloak fiók törlését
+     * @param request the data required for the registration (for example e-mail, password, name, invitation token)
+     * @return the data of the registered and saved user
+     * @throws FieldConflictException if somebody has already registered with the given e-mail address
+     * @throws RuntimeException in case of various custom exceptions (e.g. expired token), which triggers the deletion of the Keycloak account
      */
     @Transactional
     public UserResponse registerWithInvite(RegisterUserRequest request) {
@@ -229,7 +229,7 @@ public class UserRegistrationService {
             log.info("Keycloak user cleanup successful for ID: {}", keycloakUserId);
         } catch (RuntimeException cleanupEx) {
             log.error("Failed to delete Keycloak user during cleanup. ID: {}", keycloakUserId, cleanupEx);
-            // best-effort cleanup: az eredeti hiba fontosabb, mint a törlési hiba
+            // best-effort cleanup: the original error is more important than the deletion error
         }
     }
 
@@ -262,14 +262,14 @@ public class UserRegistrationService {
     }
 
     /**
-     * Megkeresi az adatbázisban a meghívó tokent és validálja annak érvényességét.
-     * Ellenőrzi, hogy a token létezik-e, valamint hogy nem járt-e még le,
-     * és van-e rajta még felhasználható alkalom (nincs-e kimerítve).
+     * Finds the invitation token in the database and validates its validity.
+     * Checks that the token exists, that it has not expired yet,
+     * and that it still has a usable occasion left (it is not exhausted).
      *
-     * @param token a meghívó hivatkozásban szereplő 16 karakteres azonosító
-     * @return a megtalált és aktív TeamInvite entitás
-     * @throws NotFoundException ha a meghívó nem található
-     * @throws BadRequestException ha a meghívó lejárt vagy már felhasználták mindet
+     * @param token the 16-character identifier in the invitation link
+     * @return the found and active TeamInvite entity
+     * @throws NotFoundException if the invitation cannot be found
+     * @throws BadRequestException if the invitation has expired or all of its uses have already been spent
      */
     private TeamInvite findActiveInvite(String token) {
         log.debug("Validating invite token...");
@@ -303,18 +303,18 @@ public class UserRegistrationService {
     }
 
     /**
-     * Hozzáadja az újonnan regisztrált felhasználót a meghívóban szereplő csapathoz,
-     * megbízva ezzel a TeamService megfelelő metódusát a szerepkör alapján.
+     * Adds the newly registered user to the team named in the invitation,
+     * delegating this to the appropriate method of the TeamService based on the role.
      *
-     * @param invite az érvényesített meghívó entitás
-     * @param user a már adatbázisba elmentett JPA felhasználó entitás
+     * @param invite the validated invitation entity
+     * @param user the JPA user entity already saved to the database
      */
     /**
-     * Egy adatbázisos JPA User entitást alakít át a válaszhoz
-     * használt UserResponse DTO objektummá, legenerálva a csapatok listáját is.
+     * Converts a database JPA User entity into the UserResponse DTO object
+     * used for the response, generating the list of teams as well.
      *
-     * @param user az adatbázisból származó User entitás
-     * @return a REST interfészen visszaadható DTO objektum
+     * @param user the User entity coming from the database
+     * @return the DTO object that can be returned on the REST interface
      */
     private UserResponse toResponse(User user) {
         java.util.LinkedHashSet<UUID> ids = new java.util.LinkedHashSet<>();

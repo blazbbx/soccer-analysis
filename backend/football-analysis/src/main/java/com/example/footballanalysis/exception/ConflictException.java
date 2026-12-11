@@ -1,7 +1,7 @@
 package com.example.footballanalysis.exception;
 
 /**
- * 409 Conflict – ha egy erőforrás már létezik (pl. email már foglalt).
+ * 409 Conflict – when a resource already exists (e.g. email already taken).
  */
 public class ConflictException extends AppException {
     public ConflictException(String fallbackMessage) {

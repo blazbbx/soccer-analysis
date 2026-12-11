@@ -3,21 +3,21 @@ package com.example.footballanalysis.exception;
 import org.springframework.lang.Nullable;
 
 /**
- * Az összes alkalmazás-szintű kivétel közös ősosztálya.
+ * Common base class of all application-level exceptions.
  *
- * Kétféle konstruktora van:
- *   1. Csak szöveg: AppException("User not found")
- *      → A GlobalExceptionHandler a nyers üzenetet adja a kliensnek.
+ * It has two kinds of constructors:
+ *   1. Text only: AppException("User not found")
+ *      → The GlobalExceptionHandler gives the raw message to the client.
  *
- *   2. Kulcs + args + fallback: AppException("error.user.not_found", new Object[]{id}, "User not found: " + id)
- *      → A GlobalExceptionHandler a MessageSource-ból fordítja le a kívánt locale szerint,
- *         ha a kulcs nem található, visszaesik a fallback szövegre.
+ *   2. Key + args + fallback: AppException("error.user.not_found", new Object[]{id}, "User not found: " + id)
+ *      → The GlobalExceptionHandler translates it from the MessageSource for the desired locale,
+ *         and if the key is not found, it falls back to the fallback text.
  *
- * Cause-láncolás:
- *   Ha az eredeti (kiváltó) kivételt is meg akarjuk őrizni (pl. egy 3rd party hívás dobott kivétele),
- *   a Throwable cause paramétert fogadó konstruktorokat kell használni.
- *   FONTOS: a cause-t mindig a super(message, cause) hívással adjuk át –
- *   soha ne initCause()-t használj, mert az megszakítja a konstruktorláncon alapuló cause-kezelést.
+ * Cause chaining:
+ *   If we also want to preserve the original (triggering) exception (e.g. the exception thrown by a 3rd party call),
+ *   the constructors that take a Throwable cause parameter have to be used.
+ *   IMPORTANT: always pass the cause with the super(message, cause) call –
+ *   never use initCause(), because that breaks the cause handling based on the constructor chain.
  */
 public abstract class AppException extends RuntimeException {
 
@@ -32,9 +32,9 @@ public abstract class AppException extends RuntimeException {
     }
 
     /**
-     * Cause-láncolást támogató konstruktor.
-     * Akkor használd, ha az eredeti kivételt (cause) is meg akarod őrizni a logban,
-     * például: throw new ExternalServiceException("MinIO nem érhető el", ioException)
+     * Constructor supporting cause chaining.
+     * Use it when you also want to preserve the original exception (cause) in the log,
+     * for example: throw new ExternalServiceException("MinIO is not reachable", ioException)
      */
     protected AppException(String fallbackMessage, Throwable cause) {
         super(fallbackMessage, cause);

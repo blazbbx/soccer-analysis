@@ -25,7 +25,7 @@ export interface AnnotationStore extends AnnotationActions {
   subscribe(cb: () => void): () => void;
 }
 
-// Mit csinál a rajzfelület egy kattintással/húzással (terv: 4.1, az állapot-táblázat).
+// What the drawing surface does on one click/drag (plan: 4.1, the state table).
 export type InputMode = 'passive' | 'free-draw' | 'select' | 'follow-draw';
 
 export function inputModeOf(state: AnnotationState): InputMode {
@@ -44,7 +44,7 @@ const INITIAL_STATE: AnnotationState = {
   drawings: [],
 };
 
-// A rajzok a felhasználó kifejezett törléséig maradnak (D6); a felvétel nem érinti őket.
+// The drawings stay until the user explicitly deletes them (D6); the recording does not affect them.
 export function createAnnotationStore(initial: AnnotationState = INITIAL_STATE): AnnotationStore {
   let state = initial;
   const listeners = new Set<() => void>();

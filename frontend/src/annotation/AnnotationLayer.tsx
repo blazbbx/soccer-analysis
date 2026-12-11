@@ -10,7 +10,7 @@ import { renderChrome, renderContent, type StrokePreview } from './renderers';
 import { PITCH_GEOMETRY, VIDEO_GEOMETRY, pickPlayer, type ViewGeometry } from './viewGeometry';
 
 export interface AnnotationLayerHandle {
-  // A rajzok rétege: ez kerül a felvételbe.
+  // The layer of the drawings: this is what ends up in the recording.
   readonly contentCanvas: HTMLCanvasElement | null;
 }
 
@@ -22,8 +22,8 @@ interface AnnotationLayerProps {
 
 const FILL: React.CSSProperties = { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' };
 
-// Egy nézet rajzfelülete: content (rajzok) és chrome (jelölők, előnézet) canvas, egyetlen bemenet-vezérlővel.
-// A rajzolás a store és a pillanatkép változására imperatívan történik, nem React-renderrel.
+// The drawing surface of one view: content (drawings) and chrome (markers, preview) canvases, with a single input controller.
+// The drawing happens imperatively on a change of the store and of the snapshot, not by a React render.
 export const AnnotationLayer = forwardRef<AnnotationLayerHandle, AnnotationLayerProps>(({ view, geometry: geometryProp }, ref) => {
   const geometry = geometryProp ?? (view === 'video' ? VIDEO_GEOMETRY : PITCH_GEOMETRY);
   const annotation = useAnnotationStore();
@@ -152,7 +152,7 @@ export const AnnotationLayer = forwardRef<AnnotationLayerHandle, AnnotationLayer
       const found = snapshots.getTracking().findPlayer(snapshot.frame, playerId, TRACKING_GAP_TOLERANCE);
       const anchor = found ? geometry.anchorOf(found.entry) : null;
       if (!anchor) return;
-      annotation.addDrawing(buildAnchoredDrawing({ ...base, playerId, anchorFrame: snapshot.frame, anchor }));
+      annotation.addDrawing(buildAnchoredDrawing({ ...base, playerId, anchor }));
     };
 
     const cancelStroke = () => {

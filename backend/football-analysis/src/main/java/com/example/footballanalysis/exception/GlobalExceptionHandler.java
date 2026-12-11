@@ -34,14 +34,14 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Globális hibakezelő (Global Exception Handler) – központosítja az összes alkalmazásszintű kivétel (Exception) kezelését.
- * A @RestControllerAdvice annotáció azt jelenti, hogy ez az osztály egy "elfogó háló" (interceptor),
- * ami automatikusan bekapcsolódik az összes @RestController-ből kirepülő hiba esetén.
+ * Global exception handler – centralizes the handling of all application-level exceptions (Exception).
+ * The @RestControllerAdvice annotation means that this class is a "catch-all net" (interceptor),
+ * which automatically hooks in for every error that escapes from any @RestController.
  *
- * Céljai:
- * 1. Kódismétlés elkerülése: Nem kell minden Controller metódusba try-catch blokkokat írni.
- * 2. Szabványosítás: Minden hiba RFC 7807 szabványú (ProblemDetail) JSON formátumban kerül a klienshez.
- * 3. Biztonság: Megakadályozza, hogy belső szerver/adatbázis információk (stacktrace) szivárogjanak ki a frontend felé.
+ * Goals:
+ * 1. Avoiding code duplication: there is no need to write try-catch blocks into every Controller method.
+ * 2. Standardization: every error reaches the client in an RFC 7807 standard (ProblemDetail) JSON format.
+ * 3. Security: prevents internal server/database information (stack traces) from leaking out towards the frontend.
  */
 @Slf4j
 @RestControllerAdvice
@@ -65,23 +65,23 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // ------------------------------------------------------------------------
 
     /**
-     * Bővíti az alapértelmezett Spring-es hibaobjektumot (ProblemDetail) egyedi mezőkkel.
-     * Minden támogatott beépített kivétel ez alapján konvertálódik JSON-né.
+     * Extends the default Spring error object (ProblemDetail) with custom fields.
+     * Every supported built-in exception is converted to JSON based on this.
      */
     @Override
     protected ProblemDetail createProblemDetail(Exception ex, HttpStatusCode status, String defaultDetail, String detailMessageCode, Object[] detailMessageArguments, WebRequest request) {
-        // Trace ID lekérése a naplózási kontextusból (MDC), amivel a beérkező kérés naplóbejegyzéseit
-        // és az elszálló hibát össze tudjuk kötni a log elemző rendszerekben.
+        // Fetches the trace ID from the logging context (MDC), with which we can link the log entries of the incoming request
+        // and the error that blew up in log analysis systems.
         String traceId = MDC.get(TRACE_ID_PROPERTY);
         if (traceId == null) {
             traceId = UUID.randomUUID().toString();
             log.debug("No traceId found in MDC. Generated new one: {}", traceId);
         }
 
-        // ProblemDetail létrehozása a beépített logika szerint
+        // Creating the ProblemDetail according to the built-in logic
         ProblemDetail problemDetail = super.createProblemDetail(ex, status, defaultDetail, detailMessageCode, detailMessageArguments, request);
 
-        // További egyedi tulajdonságok hozzácsatolása (ezek bekerülnek a kimenő JSON-be)
+        // Attaching further custom properties (these end up in the outgoing JSON)
         problemDetail.setProperty(TRACE_ID_PROPERTY, traceId);
         problemDetail.setProperty(TIMESTAMP_PROPERTY, java.time.Instant.now());
 
@@ -89,8 +89,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Minden Spring MVC belső szabályok alapján kezelt hiba esetén meghívódik.
-     * Itt egy központi logolást végzünk, hogy a belső hibák se vesszenek el.
+     * Called for every error handled by the internal rules of Spring MVC.
+     * Here we do central logging so that internal errors do not get lost either.
      */
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
@@ -103,30 +103,30 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // ------------------------------------------------------------------------
 
     /**
-     * Ez a metódus akkor hívódik meg, ha egy Controllerben a bejövő DTO-n 
-     * lévő @Valid annotáció valamelyik feltétele (pl. @NotNull, @Email) elbukik.
-     * Célja, hogy a nyers hibaüzeneteket megragadja, és egy szépen formázott 
-     * Map-be szervezze mezőnevek szerint strukturálva.
+     * This method is called when one of the conditions of a @Valid annotation (e.g. @NotNull, @Email)
+     * on the incoming DTO in a Controller fails.
+     * Its purpose is to catch the raw error messages and organize them
+     * into a nicely formatted Map structured by field names.
      */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         ProblemDetail problemDetail = createProblemDetail(ex, status, "Validation failed", VALIDATION_DEFAULT_MESSAGE_CODE, new Object[0], request);
 
-        // A validációs hibákat mezőnév alapján csoportosítjuk. Map: "mezőnév" -> ["Hiba 1", "Hiba 2"]
+        // We group the validation errors by field name. Map: "field name" -> ["Error 1", "Error 2"]
         Map<String, List<String>> validationErrors = new LinkedHashMap<>();
 
         ex.getBindingResult().getFieldErrors().stream()
-                .sorted(Comparator.comparing(FieldError::getField)) // Rendezés: hogy a frontend mindig ugyanabban a sorrendben kapja meg
+                .sorted(Comparator.comparing(FieldError::getField)) // Sorting: so that the frontend always receives them in the same order
                 .forEach(fieldError -> {
                     String fieldName = fieldError.getField();
                     
-                    // Lokalizáció (i18n): megpróbáljuk a beépített properties fájlokból (messages_hu.properties) beolvasni a kulcsot
+                    // Localization (i18n): we try to read the key from the built-in properties files (messages_hu.properties)
                     String resolved = messageSource.getMessage(fieldError, LocaleContextHolder.getLocale());
 
                     validationErrors.computeIfAbsent(fieldName, k -> new ArrayList<>()).add(resolved);
                 });
 
-        // Hozzáadjuk a letisztított Map-et a válasz JSON-hez egy "errors" kulcs alatt
+        // We add the cleaned-up Map to the response JSON under an "errors" key
         problemDetail.setProperty(ERRORS_PROPERTY, validationErrors);
         problemDetail.setTitle(resolveMessage(VALIDATION_DEFAULT_MESSAGE_CODE, "Validation Failed"));
         logHandledException(ex, status, "Validation failed");
@@ -159,9 +159,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // ------------------------------------------------------------------------
 
     /**
-     * JPA (Adatbázis entitás) vagy a Service réteg szintjén történő validációkor keletkezik.
-     * HTTP 400 Bad Request hibát ad vissza, mivel a kérés tartalma érvénytelen (pl. hiányzó @NotNull mezők).
-     * A választ strukturáltan, az érintett mezőkre lebontva adja át.
+     * Raised on validation at the JPA (database entity) or Service layer level.
+     * Returns an HTTP 400 Bad Request error, since the content of the request is invalid (e.g. missing @NotNull fields).
+     * The response is returned in a structured form, broken down by the affected fields.
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ProblemDetail handleConstraintViolation(ConstraintViolationException ex) {
@@ -170,16 +170,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
         Map<String, List<String>> validationErrors = new LinkedHashMap<>();
 
-        // Itt magukon a megkötéseken (Constraint) iterálunk végig
+        // Here we iterate over the constraints themselves
         for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
             String fieldName = extractFieldName(violation.getPropertyPath());
-            String message = violation.getMessage(); // Általában már feloldott szöveg (i18n-ből)
+            String message = violation.getMessage(); // Usually already resolved text (from i18n)
 
             validationErrors.computeIfAbsent(fieldName, k -> new ArrayList<>()).add(message);
         }
 
         problemDetail.setProperty(ERRORS_PROPERTY, validationErrors);
-        // Csak ezentúl történő generálás miatt muszáj kézzel bővítenünk traceId-val:
+        // Since the response is generated only from here on, we have to extend it with the traceId manually:
         enrichProblemDetail(problemDetail);
         logHandledException(ex, HttpStatus.BAD_REQUEST, "Validation failed");
 
@@ -187,8 +187,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Kinyeri a pontos property nevét a ConstraintViolation path-jából.
-     * Pl: metódusnév.paraméternév.mezőnév -> csak a legutolsó "mezőnév"-et tartja meg.
+     * Extracts the exact property name from the path of a ConstraintViolation.
+     * E.g.: methodName.parameterName.fieldName -> keeps only the last "fieldName".
      */
     private String extractFieldName(Path path) {
         String fieldName = null;
@@ -203,16 +203,16 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // ------------------------------------------------------------------------
 
     /**
-     * Elkapja az adatbázis szintű natív hibákat (pl. idegenkulcs- vagy egyedi megszorítások megsértése).
-     * Általában HTTP 409 Conflict hibát ad vissza (vagy a probléma típusától függően más hibakódot),
-     * elrejtve ezáltal a belső SQL kivétel részleteit, és érthető formátumú válaszban jelezve a műveleti ütközést.
+     * Catches native database-level errors (e.g. violations of foreign-key or unique constraints).
+     * Usually returns an HTTP 409 Conflict error (or another status code depending on the type of the problem),
+     * thereby hiding the details of the internal SQL exception and signalling the operational conflict in a response with an understandable format.
      */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
-        // Átadjuk az elemzőnek, hogy mondja meg mi okozta (pl. Unique sértés, Külső kulcs sértés, Not Null)
+        // We pass it to the analyzer to tell us what caused it (e.g. unique violation, foreign key violation, not null)
         DatabaseErrorClassifier.ClassifiedDatabaseError classified = DatabaseErrorClassifier.classify(ex);
 
-        // Lefordítjuk az elemző által visszaadott hiba-kulcsot helyi nyelvre
+        // We translate the error key returned by the analyzer into the local language
         String localizedDetail = resolveMessage(classified.message(), "Database error occurred");
 
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(classified.status(), localizedDetail);
@@ -225,9 +225,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Mező-szintű ütközés (FieldConflictException) esetén hívódik meg.
-     * HTTP 409 Conflict állapotkódot ad vissza, kiegészítve a problémás mező pontos megjelölésével.
-     * Ezt akkor használjuk, ha egy specifikus adat (pl. egy már foglalt email cím) miatt nem hajtható végre a művelet.
+     * Called in case of a field-level conflict (FieldConflictException).
+     * Returns an HTTP 409 Conflict status code, supplemented with the exact indication of the problematic field.
+     * We use it when the operation cannot be performed because of a specific piece of data (e.g. an already taken email address).
      */
     @ExceptionHandler(FieldConflictException.class)
     public ProblemDetail handleFieldConflict(FieldConflictException ex) {
@@ -261,9 +261,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Saját üzleti logikai ütközések (ConflictException) kezelésére szolgál.
-     * HTTP 409 Conflict kódú választ küld vissza a kliensnek.
-     * Olyan esetekben dobjuk, amikor az erőforrás aktuális állapota nem teszi lehetővé a műveletet (pl. már létezik a felhasználó).
+     * Handles our own business-logic conflicts (ConflictException).
+     * Sends a response with HTTP 409 Conflict to the client.
+     * We throw it in cases when the current state of the resource does not allow the operation (e.g. the user already exists).
      */
     @ExceptionHandler(ConflictException.class)
     public ProblemDetail handleConflict(ConflictException ex) {
@@ -280,9 +280,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     // ------------------------------------------------------------------------
 
     /**
-     * A keresett erőforrás hiánya (NotFoundException) esetén fut le.
-     * HTTP 404 Not Found hibát eredményez, amely jelzi a kliensnek, 
-     * hogy az általa kért azonosítójú elem nem található az adatbázisban vagy a rendszerben.
+     * Runs when the requested resource is missing (NotFoundException).
+     * Results in an HTTP 404 Not Found error, which tells the client
+     * that the item with the requested ID cannot be found in the database or in the system.
      */
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail handleNotFound(NotFoundException ex) {
@@ -295,9 +295,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Általános hibás vagy érvénytelen kérések (BadRequestException) elfogására szolgál.
-     * HTTP 400 Bad Request kódot ad vissza a szerver.
-     * Olyankor dobjuk ezt a hibát, ha a kérés logikailag vagy formailag helytelen, illetve értelmezhetetlen.
+     * Serves to catch general bad or invalid requests (BadRequestException).
+     * The server returns an HTTP 400 Bad Request code.
+     * We throw this error when the request is logically or formally incorrect, or cannot be interpreted.
      */
     @ExceptionHandler(BadRequestException.class)
     public ProblemDetail handleBadRequestException(BadRequestException ex) {
@@ -310,9 +310,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Hiányzó vagy érvénytelen hitelesítési adatok (UnauthorizedException) esetén aktiválódik.
-     * HTTP 401 Unauthorized hibakódot állít be a válaszba, 
-     * amivel jelzi a kliensnek, hogy a végpont eléréséhez bejelentkezés / megfelelő hitelesítés szükséges.
+     * Activated for missing or invalid authentication data (UnauthorizedException).
+     * Sets an HTTP 401 Unauthorized error code in the response,
+     * which tells the client that signing in / proper authentication is required to reach the endpoint.
      */
     @ExceptionHandler(UnauthorizedException.class)
     public ProblemDetail handleUnauthorizedException(UnauthorizedException ex) {
@@ -335,9 +335,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Hitelesített, de nem megfelelő jogosultságokkal rendelkező kérések (AuthorizationDeniedException) esetén fut le.
-     * HTTP 403 Forbidden hibával tér vissza, jelezve, hogy a felhasználónak 
-     * nincs felhatalmazása a kért művelet végrehajtására.
+     * Runs for requests that are authenticated but lack the proper permissions (AuthorizationDeniedException).
+     * Returns an HTTP 403 Forbidden error, indicating that the user
+     * has no authorization to perform the requested operation.
      */
     @ExceptionHandler(AuthorizationDeniedException.class)
     public ProblemDetail handleAuthorizationDeniedException(AuthorizationDeniedException ex) {
@@ -350,9 +350,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * URL paraméterek vagy kérdőjeles paraméterek típuskonverziós hibájakor fut le (@PathVariable, @RequestParam eltérés).
-     * HTTP 400 Bad Request hibát eredményez, megjelölve a hibás paraméter nevét és elvárt típusát,
-     * figyelmeztetve a klienst például arra, hogy szám/UUID helyett szöveget küldött.
+     * Runs on a type-conversion error of URL parameters or query parameters (@PathVariable, @RequestParam mismatch).
+     * Results in an HTTP 400 Bad Request error, naming the faulty parameter and its expected type,
+     * warning the client, for example, that it sent text instead of a number/UUID.
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail handleMethodArgumentTypeMismatch(MethodArgumentTypeMismatchException ex) {
@@ -365,9 +365,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Érvénytelen webhook bejövő adatok (WebhookPayloadException) esetén kerül meghívásra.
-     * HTTP 400 Bad Request kódot ad vissza, utalva arra, hogy a 
-     * külső rendszertől érkező webhook tartalom feldolgozhatatlan számunkra.
+     * Invoked for invalid incoming webhook data (WebhookPayloadException).
+     * Returns an HTTP 400 Bad Request code, indicating that the
+     * webhook content coming from the external system cannot be processed by us.
      */
     @ExceptionHandler(WebhookPayloadException.class)
     public ProblemDetail handleWebhookPayloadException(WebhookPayloadException ex) {
@@ -380,9 +380,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Külső szolgáltatások (pl. API-k, integrációk) hívásakor fellépő hibákat kezeli (ExternalServiceException).
-     * HTTP 503 Service Unavailable hibát ad ki, jelezve a kliensnek, 
-     * hogy a funkcióhoz szükséges külső függőség átmenetileg nem elérhető vagy nem válaszol.
+     * Handles the errors that occur when calling external services (e.g. APIs, integrations) (ExternalServiceException).
+     * Issues an HTTP 503 Service Unavailable error, indicating to the client
+     * that the external dependency required by the function is temporarily unavailable or not responding.
      */
     @ExceptionHandler(ExternalServiceException.class)
     public ProblemDetail handleExternalService(ExternalServiceException ex) {
@@ -457,10 +457,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Fallback (mindenevő) hibakezelő minden egyéb, dedikáltan nem kezelt kivétel (Exception) esetére.
-     * HTTP 500 Internal Server Error kódot ad vissza. Biztonsági okokból elrejti 
-     * a konkrét hibaokot és stacktrace-t a kliens elől, csupán egy általános hibaüzenetet közvetít, 
-     * míg saját logunkban a problémát lementjük egy TraceID kíséretében.
+     * Fallback (catch-all) error handler for every other exception (Exception) that is not handled by a dedicated handler.
+     * Returns an HTTP 500 Internal Server Error code. For security reasons it hides the concrete cause of the error
+     * and the stack trace from the client, and conveys only a generic error message,
+     * while in our own log we store the problem together with a TraceID.
      */
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGeneric(Exception ex) {
@@ -502,8 +502,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Ha az exception messageCode-ot tartalmaz, a MessageSource-ból fordítja le a kívánt locale szerint.
-     * Ellenkező esetben visszaadja a nyers getMessage() szöveget.
+     * If the exception contains a messageCode, it translates it from the MessageSource for the desired locale.
+     * Otherwise it returns the raw getMessage() text.
      */
     private String resolveExceptionDetail(AppException ex) {
         if (ex.getMessageCode() != null) {
@@ -524,7 +524,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         String exceptionType = ex.getClass().getSimpleName();
 
         if (status >= 500) {
-            // SZERVER OLDALI HIBA (ERROR) - Stack trace-szel
+            // SERVER-SIDE ERROR (ERROR) - with a stack trace
             log.atError()
                     .setCause(ex)
                     .setMessage("Server error encountered: {}")
@@ -535,7 +535,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                     .addKeyValue("error_detail", detailValue)
                     .log();
         } else {
-            // KLIENS OLDALI HIBA (INFO) - Nincs stack trace, de a részlet benne van!
+            // CLIENT-SIDE ERROR (INFO) - no stack trace, but the details are included!
             log.atInfo()
                     .setMessage("Client request error: {}")
                     .addArgument(detailValue)

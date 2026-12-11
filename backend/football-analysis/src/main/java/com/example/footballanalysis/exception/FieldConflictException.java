@@ -1,14 +1,14 @@
 package com.example.footballanalysis.exception;
 
 /**
- * Mező-szintű üzleti ütközés – olyan ConflictException, ami tudja, melyik mezőben van a probléma.
+ * Field-level business conflict – a ConflictException that knows which field the problem is in.
  *
- * Példa:
+ * Example:
  *   throw new FieldConflictException("email",
  *           "error.user.email.conflict", new Object[]{req.email()},
  *           "Email already in use: " + req.email());
  *
- * A GlobalExceptionHandler ennek hatására az alábbi JSON-t adja vissza (409):
+ * As a result, the GlobalExceptionHandler returns the following JSON (409):
  * {
  *   "status":  409,
  *   "title":   "Resource Conflict",
@@ -16,8 +16,8 @@ package com.example.footballanalysis.exception;
  *   "errors":  { "email": ["Email already in use: test@example.com"] }
  * }
  *
- * Így a frontend a ConflictException-t is ugyanolyan $.errors.{mező} struktúrából tudja kezelni,
- * mint a @Valid validációs hibákat.
+ * This way the frontend can handle a ConflictException from the same $.errors.{field} structure
+ * as the @Valid validation errors.
  */
 public class FieldConflictException extends ConflictException {
 

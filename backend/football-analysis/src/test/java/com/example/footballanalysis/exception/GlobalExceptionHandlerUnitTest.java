@@ -27,42 +27,42 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Egységtesztek (Unit tests) a GlobalExceptionHandler osztályhoz.
+ * Unit tests for the GlobalExceptionHandler class.
  *
- * ─── MI AZ EGYSÉGTESZT? ───────────────────────────────────────────────────
- * Az egységteszt KÖZVETLENÜL hívja meg a tesztelendő osztály metódusait,
- * Spring MVC, HTTP réteg és adatbázis indítása nélkül.
+ * ─── WHAT IS A UNIT TEST? ───────────────────────────────────────────────────
+ * A unit test calls the methods of the class under test DIRECTLY,
+ * without starting Spring MVC, the HTTP layer or a database.
  *
- * Előnyök:
- *  - Nagyon gyors futás (milliszekunderek, nem másodpercek)
- *  - Nehezen HTTP-n keresztül kiváltható kivételeket is tesztelni lehet
- *    (pl. ConstraintViolationException, DataIntegrityViolationException)
- *  - A cause-láncolást, az exception hierarchiát, és az osztályozó logikát
- *    (DatabaseErrorClassifier) is könnyen és pontosan le lehet ellenőrizni
+ * Advantages:
+ *  - Very fast to run (milliseconds, not seconds)
+ *  - Exceptions that are hard to trigger through HTTP can be tested as well
+ *    (e.g. ConstraintViolationException, DataIntegrityViolationException)
+ *  - The cause chaining, the exception hierarchy and the classifier logic
+ *    (DatabaseErrorClassifier) can be verified easily and precisely
  *
- * ─── HOGYAN MŰKÖDIK? ──────────────────────────────────────────────────────
- * 1. @BeforeEach: minden teszt előtt létrehozunk egy handler példányt
- *    - Valódi GlobalExceptionHandler-t készítünk (nem mockot)
- *    - Egy StaticMessageSource-ba töltjük be a hibakódokat (messages.properties helyett)
- *    - Beállítjuk a locale-t angolra (hogy a tesztek determinisztikusak legyenek)
+ * ─── HOW DOES IT WORK? ──────────────────────────────────────────────────────
+ * 1. @BeforeEach: before every test we create a handler instance
+ *    - We build a real GlobalExceptionHandler (not a mock)
+ *    - We load the error codes into a StaticMessageSource (instead of messages.properties)
+ *    - We set the locale to English (so that the tests are deterministic)
  *
- * 2. A tesztek közvetlenül meghívják az @ExceptionHandler metódusokat
- *    (pl. handler.handleNotFound(ex)) és a visszaadott ProblemDetail objektumot
- *    ellenőrzik AssertJ assertThat() hívásokkal.
+ * 2. The tests call the @ExceptionHandler methods directly
+ *    (e.g. handler.handleNotFound(ex)) and check the returned ProblemDetail object
+ *    with AssertJ assertThat() calls.
  *
- * 3. A Mockito.mock()-ot ott használjuk, ahol Java interface-eket kell "eljátszani"
- *    (például a ConstraintViolation és Path interface-eket nem lehet sima new-val létrehozni).
+ * 3. We use Mockito.mock() where Java interfaces have to be "played"
+ *    (for example the ConstraintViolation and Path interfaces cannot be created with a plain new).
  */
 @DisplayName("GlobalExceptionHandler unit tesztek")
 class GlobalExceptionHandlerUnitTest {
 
-    /** A tesztelendő handler – nem mock, hanem valódi példány. */
+    /** The handler under test – not a mock, but a real instance. */
     private GlobalExceptionHandler handler;
 
     /**
-     * Minden teszt előtt futó inicializáció.
-     * A StaticMessageSource egy egyszerű, in-memory MessageSource implementáció –
-     * nem olvas fájlból, közvetlenül adjuk meg a kulcs-üzenet párokat.
+     * Initialization that runs before every test.
+     * The StaticMessageSource is a simple, in-memory MessageSource implementation –
+     * it does not read from a file, we give the key-message pairs directly.
      */
     @BeforeEach
     void setUp() {
@@ -75,13 +75,13 @@ class GlobalExceptionHandlerUnitTest {
         messageSource.addMessage("error.database.constraint",  Locale.ENGLISH, "Database constraint violated.");
         messageSource.addMessage("error.internal_server_error", Locale.ENGLISH, "An unexpected error occurred.");
 
-        // A LocaleContextHolder egy ThreadLocal tároló – azt mondja meg Spring-nek,
-        // hogy az aktuális szálban melyik nyelvet kell használni az üzenetek fordításához.
+        // The LocaleContextHolder is a ThreadLocal store – it tells Spring
+        // which language to use in the current thread for translating the messages.
         LocaleContextHolder.setLocale(Locale.ENGLISH);
         handler = new GlobalExceptionHandler(messageSource);
     }
 
-    /** Minden teszt után törli a locale- és MDC-beállítást, hogy ne keveredjenek a tesztek. */
+    /** After every test it clears the locale and MDC settings so that the tests do not get mixed up. */
     @AfterEach
     void tearDown() {
         LocaleContextHolder.resetLocaleContext();
@@ -93,8 +93,8 @@ class GlobalExceptionHandlerUnitTest {
     // =========================================================================
 
     /**
-     * A @Nested osztály egy logikai csoport – az összetartozó teszteket fogja össze.
-     * Csak szervezési célú, nem változtat a tesztek működésén.
+     * A @Nested class is a logical group – it holds the related tests together.
+     * It serves organizational purposes only, it does not change how the tests work.
      */
     @Nested
     @DisplayName("NotFoundException (404)")
@@ -135,7 +135,7 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // ConflictException → HTTP 409 (mező-szintű info NÉLKÜL)
+    // ConflictException → HTTP 409 (WITHOUT field-level info)
     // =========================================================================
 
     @Nested
@@ -153,15 +153,15 @@ class GlobalExceptionHandlerUnitTest {
             assertThat(pd.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
             assertThat(pd.getTitle()).isEqualTo("Resource Conflict");
             assertThat(pd.getDetail()).isEqualTo("A team with this name already exists: Arsenal");
-            // Szándékosan nincs "errors" – a frontend a $.detail-t olvassa
+            // Deliberately there is no "errors" – the frontend reads the $.detail
             assertThat(pd.getProperties()).doesNotContainKey("errors");
         }
     }
 
     // =========================================================================
-    // FieldConflictException → HTTP 409 (mező-szintű info-VAL)
-    // Pont ugyanolyan $.errors struktúra, mint a @Valid validációs hibáknál –
-    // ezért a frontend egységesen tudja kezelni mindkét esetet.
+    // FieldConflictException → HTTP 409 (WITH field-level info)
+    // Exactly the same $.errors structure as for the @Valid validation errors –
+    // so the frontend can handle both cases uniformly.
     // =========================================================================
 
     @Nested
@@ -247,12 +247,12 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // ExternalServiceException → HTTP 503 + cause-láncolás
+    // ExternalServiceException → HTTP 503 + cause chaining
     //
-    // A cause-láncolás azért fontos, mert:
-    //  - A szerver logban látszódik az EREDETI hiba (pl. "Connection refused to MinIO:9000")
-    //  - A KLIENS csak a magas szintű üzenetet ("External service error") látja
-    //  - Ha nem láncolnánk be, a logok elveszítenék a kontextust
+    // Cause chaining matters because:
+    //  - The ORIGINAL error is visible in the server log (e.g. "Connection refused to MinIO:9000")
+    //  - The CLIENT sees only the high-level message ("External service error")
+    //  - If we did not chain it, the logs would lose the context
     // =========================================================================
 
     @Nested
@@ -277,8 +277,8 @@ class GlobalExceptionHandlerUnitTest {
             ExternalServiceException ex =
                     new ExternalServiceException("MinIO nem érhető el", originalCause);
 
-            // Ha initCause()-t használnánk (a régi kód), ez NULLT adna vissza
-            // bizonyos JVM implementációkon, ha a super() üres üzenettel volt hívva.
+            // If we used initCause() (the old code), this would return NULL
+            // on certain JVM implementations if super() was called with an empty message.
             assertThat(ex.getCause()).isSameAs(originalCause);
             assertThat(ex.getCause().getMessage()).isEqualTo("Connection refused to MinIO:9000");
         }
@@ -292,16 +292,16 @@ class GlobalExceptionHandlerUnitTest {
 
             ProblemDetail pd = handler.handleExternalService(ex);
 
-            // A kliensnek NEM jelenik meg a cause szövege:
+            // The text of the cause is NOT shown to the client:
             assertThat(pd.getDetail()).doesNotContain("DB credentials");
             assertThat(pd.getDetail()).isEqualTo("RabbitMQ unavailable");
-            // Szerver oldalon viszont elérhető marad a logolónak:
+            // On the server side, however, it remains available to the logger:
             assertThat(ex.getCause()).isSameAs(internalError);
         }
     }
 
     // =========================================================================
-    // WebhookPayloadException → HTTP 400 + cause-láncolás
+    // WebhookPayloadException → HTTP 400 + cause chaining
     // =========================================================================
 
     @Nested
@@ -332,11 +332,11 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // Generikus Exception → HTTP 500 (fallback "mindenevő" handler)
+    // Generic Exception → HTTP 500 (fallback "catch-all" handler)
     //
-    // Ez a handler fogja el az ÖSSZES nem várt kivételt (NullPointerException stb.)
-    // A legfontosabb biztonsági elem: belső részletek (stack trace, service nevek)
-    // soha nem kerülnek ki a kliensnek.
+    // This handler catches ALL unexpected exceptions (NullPointerException, etc.)
+    // The most important security element: internal details (stack trace, service names)
+    // never get out to the client.
     // =========================================================================
 
     @Nested
@@ -353,7 +353,7 @@ class GlobalExceptionHandlerUnitTest {
 
             assertThat(pd.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
             assertThat(pd.getTitle()).isEqualTo("Internal Server Error");
-            // A belső részlet nem szivárog ki:
+            // The internal detail does not leak:
             assertThat(pd.getDetail()).doesNotContain("UserService");
             assertThat(pd.getDetail()).doesNotContain("INTERNAL DETAIL");
             assertThat(pd.getDetail()).isEqualTo("An unexpected error occurred.");
@@ -387,12 +387,12 @@ class GlobalExceptionHandlerUnitTest {
     // =========================================================================
     // ConstraintViolationException → HTTP 400
     //
-    // Ez a kivételosztály AKKOR keletkezik, amikor JPA entitáson vagy
-    // @Validated service beanen validálási hiba történik – nem controller szinten.
-    // Nem tévesztendő össze a @Valid-tól jövő MethodArgumentNotValidException-nel!
+    // This exception class arises WHEN a validation error occurs on a JPA entity or
+    // on a @Validated service bean – not at the controller level.
+    // Not to be confused with the MethodArgumentNotValidException coming from @Valid!
     //
-    // A mockolás oka: a ConstraintViolation<T> és Path interface-eket nem lehet
-    // sima new-val létrehozni, ezért Mockito-val "eljátsszuk" őket.
+    // The reason for mocking: the ConstraintViolation<T> and Path interfaces cannot be
+    // created with a plain new, so we "play" them with Mockito.
     // =========================================================================
 
     @Nested
@@ -449,21 +449,21 @@ class GlobalExceptionHandlerUnitTest {
         }
 
         /**
-         * Segédmetódus: egy hamis (mock) ConstraintViolation<T> létrehozása.
+         * Helper method: creating a fake (mock) ConstraintViolation<T>.
          *
-         * Miért kell mockolni?
-         * A ConstraintViolation és Path interface-ek (Jakarta Validation API) részei.
-         * Csak a Jakarta Validator implementáció (Hibernate Validator) hozza létre
-         * ezeket valódi Bean Validation futtatáskor – mi ezt teszt-közegből nem tudjuk
-         * könnyen előállítani. Mockito-val megadjuk, mit adjon vissza a getPropertyPath()
-         * és getMessage() hívásokra, anélkül, hogy valódi validációt kellene futtatnunk.
+         * Why does it need mocking?
+         * The ConstraintViolation and Path interfaces are part of the Jakarta Validation API.
+         * Only the Jakarta Validator implementation (Hibernate Validator) creates
+         * them when running a real Bean Validation – from a test setting we cannot
+         * produce them easily. With Mockito we specify what getPropertyPath()
+         * and getMessage() should return, without having to run a real validation.
          */
         private ConstraintViolation<?> mockViolation(String fieldName, String message) {
             ConstraintViolation<?> violation = mock(ConstraintViolation.class);
             Path path = mock(Path.class);
             Path.Node node = mock(Path.Node.class);
             when(node.getName()).thenReturn(fieldName);
-            // A Path Iterable<Path.Node>, a handler for-each ciklussal iterálja végig
+            // The Path is an Iterable<Path.Node>, the handler iterates through it with a for-each loop
             when(path.iterator()).thenReturn(List.<Path.Node>of(node).iterator());
             when(violation.getPropertyPath()).thenReturn(path);
             when(violation.getMessage()).thenReturn(message);
@@ -472,15 +472,15 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // DataIntegrityViolationException → Adatbázis hiba osztályozása
+    // DataIntegrityViolationException → Classifying a database error
     //
-    // Amikor Hibernate/Spring Data egy adatbázis constraint sértést (UNIQUE, NOT NULL,
-    // FOREIGN KEY) tapasztal, ezt a Spring DataIntegrityViolationException-be csomagolja.
-    // A DatabaseErrorClassifier ezt elemzi ki, és emberi üzenetre fordítja.
+    // When Hibernate/Spring Data encounters a database constraint violation (UNIQUE, NOT NULL,
+    // FOREIGN KEY), Spring wraps it in a DataIntegrityViolationException.
+    // The DatabaseErrorClassifier analyzes it and translates it into a human message.
     //
-    // Besorolás sorrendje:
-    //  1. SQL State kód alapján (pl. 23505 = PostgreSQL UNIQUE violation)
-    //  2. Szöveg-alapú fallback, ha nincs SQL state (pl. régi JDBC driverek)
+    // Order of classification:
+    //  1. By SQL State code (e.g. 23505 = PostgreSQL UNIQUE violation)
+    //  2. Text-based fallback if there is no SQL state (e.g. old JDBC drivers)
     // =========================================================================
 
     @Nested
@@ -535,8 +535,8 @@ class GlobalExceptionHandlerUnitTest {
         @Test
         @DisplayName("Nincs SQL state, 'duplicate key' szöveg → 409 (szöveg-alapú fallback)")
         void noSqlState_duplicateKeyText_returns409() {
-            // Szimulálunk egy JDBC drivert, ami nem küld SQL state-et,
-            // csak a hibaüzenetbe írja bele az okot.
+            // We simulate a JDBC driver that does not send an SQL state,
+            // and only writes the cause into the error message.
             RuntimeException rootCause = new RuntimeException(
                     "ERROR: duplicate key value violates unique constraint \"users_email_key\"");
             DataIntegrityViolationException ex =
@@ -574,8 +574,8 @@ class GlobalExceptionHandlerUnitTest {
         }
 
         /**
-         * Segédmetódus: SQLException becsomagolása DataIntegrityViolationException-be.
-         * Így szimulálható, ahogy a Spring JPA réteg becsomagolja az adatbázis kivételeket.
+         * Helper method: wrapping an SQLException into a DataIntegrityViolationException.
+         * This simulates how the Spring JPA layer wraps the database exceptions.
          */
         private DataIntegrityViolationException wrap(SQLException sqlEx) {
             return new DataIntegrityViolationException("constraint violation", sqlEx);
@@ -583,12 +583,12 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // TraceID – minden ProblemDetail válaszban jelen kell lennie
+    // TraceID – it must be present in every ProblemDetail response
     //
-    // A traceId azért fontos, mert:
-    //  - A kliens hibajelentésben tudja küldeni ("a hibánál ezt a traceId-t kaptam")
-    //  - A szerver logban a traceId alapján meg lehet találni az egész kérést
-    //  - Ez köti össze a kliens hibát a szerver logbejegyzésekkel
+    // The traceId is important because:
+    //  - The client can send it in an error report ("I got this traceId at the error")
+    //  - In the server log the whole request can be found by the traceId
+    //  - It links the client error with the server log entries
     // =========================================================================
 
     @Nested
@@ -602,14 +602,14 @@ class GlobalExceptionHandlerUnitTest {
 
             Object traceId = pd.getProperties().get("traceId");
             assertThat(traceId).isNotNull().isInstanceOf(String.class);
-            // UUID formátum: 8-4-4-4-12 → összesen 36 karakter
+            // UUID format: 8-4-4-4-12 → 36 characters in total
             assertThat((String) traceId).hasSize(36);
         }
 
         @Test
         @DisplayName("Ha MDC-ben van traceId (Request Filterből), azt veszi át – nem generál újat")
         void mdcTraceId_isUsedInProblemDetail() {
-            // A valódi alkalmazásban egy HTTP filter tölti be a traceId-t az MDC-be
+            // In the real application an HTTP filter loads the traceId into the MDC
             MDC.put("traceId", "trace-from-request-filter-abc123");
             try {
                 ProblemDetail pd = handler.handleNotFound(new NotFoundException("not found"));
@@ -653,7 +653,7 @@ class GlobalExceptionHandlerUnitTest {
     }
 
     // =========================================================================
-    // AppException öröklési hierarchia és konstruktorok
+    // AppException inheritance hierarchy and constructors
     // =========================================================================
 
     @Nested
@@ -667,8 +667,8 @@ class GlobalExceptionHandlerUnitTest {
 
             assertThat(ex).isInstanceOf(AppException.class);
             assertThat(ex).isInstanceOf(RuntimeException.class);
-            // Unchecked: nem kell throws deklarálni, "felfelé buborékol" a GlobalExceptionHandler-ig
-            // nem közvetlenül Throwable-ből öröklődik – a szuperosztály AppException, nem Throwable
+            // Unchecked: no need to declare throws, it "bubbles up" to the GlobalExceptionHandler
+            // does not inherit directly from Throwable – the superclass is AppException, not Throwable
             assertThat(ex.getClass().getSuperclass()).isNotEqualTo(Throwable.class);
         }
 
@@ -711,7 +711,7 @@ class GlobalExceptionHandlerUnitTest {
         void nullArgs_convertedToEmptyArray() {
             NotFoundException ex = new NotFoundException("error.user.not_found", null, "fallback");
 
-            // Null helyett üres tömb → elkerüljük a NullPointerException-t a handler-ben
+            // An empty array instead of null → we avoid a NullPointerException in the handler
             assertThat(ex.getMessageArgs()).isNotNull().isEmpty();
         }
     }

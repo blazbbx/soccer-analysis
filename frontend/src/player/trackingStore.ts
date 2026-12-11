@@ -1,26 +1,42 @@
 import type { BallEntry, TrackingDataResponse, TrackingEntry } from '../types/trackingData';
-import { DEFAULT_SMOOTHING, smoothPlayerPositions, type SmoothingOptions } from './smoothing';
+import type { TickSource } from './playbackStore';
+import { DEFAULT_SMOOTHING, smoothBallPositions, smoothPlayerPositions, type SmoothingOptions } from './smoothing';
 
-// A backend 0-alapú képkocka-indexet ad (video_processor.py: frame_idx). Az esetleges eltolást egyetlen
-// helyen kalibráljuk; a mérés még hátravan.
+// The residual offset between the frame numbering of the tracking data and that of the player, AFTER subtracting the start
+// of the timeline (timelineStart). The backend gives a 0-based frame index (video_processor.py: frame_idx), and on the
+// timeline of the player frame 0 appears at the time timelineStart; by the measurement subtracting timelineStart aligns the
+// two exactly, so the residual offset is 0. If a measurement on another source showed something else, it can be corrected
+// here, in a single place.
 export const FRAME_OFFSET = 0;
 
-// Ha egy képkockán nincs detekció, az utolsó ismert játékos-állapotot tartjuk meg ennyi képkockáig.
+// If there is no detection on a frame, we keep the last known player state for this many frames.
 export const PLAYER_HOLD_FRAMES = 5;
 
-export function timeToFrame(mediaTime: number, fps: number): number {
+// The continuous position (source = 'position') is given by the browser rounded to microseconds (for example 0.166666 instead of 5/30 s),
+// so before the floor we give the quotient this many frames of tolerance, so that the exact start of a frame is not assigned
+// to the preceding frame.
+const POSITION_TOLERANCE_FRAMES = 1e-3;
+
+// The frame index of the tracking data from the time of the tick: (time - the start of the timeline) * fps, then
+//   'frame':    the nearest integer (for the exact time of a displayed frame rounding is the correct one),
+//   'position': the integer part (for a position the image is the latest frame not later than it; rounding in the second
+//               half of a frame would point to the next frame, and the image would be one frame ahead of the tracking).
+export function timeToFrame(time: number, fps: number, timelineStart = 0, source: TickSource = 'frame'): number {
   if (!(fps > 0)) return 0;
-  return Math.max(0, Math.round(mediaTime * fps) + FRAME_OFFSET);
+  const frames = (time - timelineStart) * fps;
+  const index = source === 'frame' ? Math.round(frames) : Math.floor(frames + POSITION_TOLERANCE_FRAMES);
+  return Math.max(0, index + FRAME_OFFSET);
 }
 
 export interface PlayerLookup {
   readonly entry: TrackingEntry;
-  // Hány képkockányira van a keresett képkockától (0 = pontos találat).
+  // How many frames away it is from the frame being looked for (0 = exact hit).
   readonly gap: number;
 }
 
 export interface TrackingStore {
   readonly fps: number;
+
   playersAt(frame: number): readonly TrackingEntry[];
   ballAt(frame: number): BallEntry | undefined;
   findPlayer(frame: number, playerId: number, tolerance: number): PlayerLookup | null;
@@ -38,8 +54,9 @@ export const EMPTY_TRACKING_STORE: TrackingStore = {
 };
 
 export interface TrackingStoreOptions {
-  // A játékosok `tx`/`ty` (2D) koordinátáinak simítása betöltéskor, egyszer (player/smoothing.ts). `false` = nyers.
-  // A dobozt (x1..y2) és a labdát nem érinti.
+  // Smoothing the `tx`/`ty` (2D) coordinates of the players and the ball on loading, once (player/smoothing.ts).
+  // The given standard deviation applies to the players, the ball gets its own; `false` = both raw.
+  // It does not affect the box (x1..y2).
   readonly smoothing?: SmoothingOptions | false;
 }
 
@@ -55,7 +72,9 @@ export function createTrackingStore(data: TrackingSource, options: TrackingStore
   }
 
   const balls = new Map<number, BallEntry>();
-  for (const entry of data.ballData ?? []) balls.set(entry.frame, entry);
+  // The ball gets its own, shorter standard deviation (BALL_SMOOTHING); `smoothing: false` switches off both smoothings.
+  const ballData = smoothing ? smoothBallPositions(data.ballData ?? [], data.videoFps) : (data.ballData ?? []);
+  for (const entry of ballData) balls.set(entry.frame, entry);
 
   const playerIn = (frame: number, playerId: number) =>
     players.get(frame)?.find((entry) => entry.player_id === playerId);
@@ -70,7 +89,7 @@ export function createTrackingStore(data: TrackingSource, options: TrackingStore
       return NO_PLAYERS;
     },
     ballAt: (frame) => balls.get(frame),
-    // A követő rajzok a játékost a kiindulási képkockától távolabb is megtalálják (gap > 0 = halványítva).
+    // The following drawings find the player even farther from the starting frame (gap > 0 = faded).
     findPlayer(frame, playerId, tolerance) {
       for (let gap = 0; gap <= tolerance; gap++) {
         const ahead = playerIn(frame + gap, playerId);

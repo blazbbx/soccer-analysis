@@ -1,4 +1,4 @@
-import { PITCH_CANVAS } from '../constants/pitch';
+import { PITCH_CANVAS, PX_PER_METER } from '../constants/pitch';
 import { FOOTBALL_PITCH, pitchViewBox, type PitchDimensions } from '../utils/pitchDimensions';
 
 // A 2D nézet logikai felbontása egy adott pályára. A vászon szélessége fix,
@@ -21,6 +21,13 @@ export function pitchLayoutFor(pitch: PitchDimensions): PitchLayout {
     width: PITCH_CANVAS.width,
     height: Math.round(box.height * pxPerMeter),
   };
+}
+
+// The size of a player or ball marker in canvas pixels. The canvas has the same width for every pitch, so a smaller pitch is
+// drawn at more pixels per metre. A marker sized in pitch metres would grow with it and cover a small-sided pitch,
+// so the marker is sized at the scale of the full-size pitch instead: the same share of the picture on every pitch.
+export function markerPx(metresOnFullPitch: number): number {
+  return metresOnFullPitch * PX_PER_METER;
 }
 
 // Nagypálya (105 x 68); a pályaméret nélküli meccsek is ezt használják.

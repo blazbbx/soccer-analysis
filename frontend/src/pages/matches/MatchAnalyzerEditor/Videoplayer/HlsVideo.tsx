@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { useRef } from 'react';
 import { useHlsVideo } from '../../hooks/VideoEdit/useHlsVideo';
 import { useRecordDataCollector } from '../../hooks/VideoEdit/useRecordDataCollector';
 
@@ -6,16 +6,15 @@ interface HlsVideoProps {
   videoUrl: string;
 }
 
-export const HlsVideo = forwardRef<HTMLVideoElement, HlsVideoProps>(({ videoUrl }, forwardedRef) => {
-  const localRef = useRef<HTMLVideoElement>(null);
-  useImperativeHandle(forwardedRef, () => localRef.current!);
+export const HlsVideo = ({ videoUrl }: HlsVideoProps) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
 
-  useHlsVideo(localRef, videoUrl);
-  useRecordDataCollector(localRef);
+  useHlsVideo(videoRef, videoUrl);
+  useRecordDataCollector(videoRef);
 
   return (
     <video
-      ref={localRef}
+      ref={videoRef}
       style={{
         position: 'absolute',
         top: 0,
@@ -26,4 +25,4 @@ export const HlsVideo = forwardRef<HTMLVideoElement, HlsVideoProps>(({ videoUrl 
       }}
     />
   );
-});
+};

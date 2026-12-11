@@ -46,36 +46,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Integrációs tesztek a GlobalExceptionHandler HTTP-szintű viselkedésére.
+ * Integration tests for the HTTP-level behaviour of the GlobalExceptionHandler.
  *
- * ─── MI AZ INTEGRÁCIÓS TESZT (@WebMvcTest)? ──────────────────────────────
- * A @WebMvcTest egy "kvázi-valódi" Spring MVC közeget indít el:
- *  - Betölti a megadott Controller osztályokat (pl. UserController, TeamController)
- *  - Betölti a @RestControllerAdvice hibakezelőket (GlobalExceptionHandler)
- *  - NEM indít adatbázist, NEM tölt be @Service beaneket
- *    → ezeket a MockConfig-ban kézzel definiált Mockito mock-okkal helyettesítjük
+ * ─── WHAT IS AN INTEGRATION TEST (@WebMvcTest)? ──────────────────────────────
+ * @WebMvcTest starts a "quasi-real" Spring MVC environment:
+ *  - It loads the given Controller classes (e.g. UserController, TeamController)
+ *  - It loads the @RestControllerAdvice error handlers (GlobalExceptionHandler)
+ *  - It does NOT start a database, does NOT load @Service beans
+ *    → we replace these with Mockito mocks defined by hand in MockConfig
  *
- * Az egységteszttől (GlobalExceptionHandlerUnitTest) ez a teszt abban különbözik,
- * hogy itt valódi HTTP kérés/válasz ciklust szimuláló MockMvc-vel dolgozunk.
- * A Jackson JSON deszializáció, a @Valid validáció, az URL routing mind "él":
- * pontosan azt látjuk, amit egy valódi kliens kapna.
+ * This test differs from the unit test (GlobalExceptionHandlerUnitTest) in that
+ * here we work with MockMvc, which simulates a real HTTP request/response cycle.
+ * Jackson JSON deserialization, @Valid validation and URL routing are all "live":
+ * we see exactly what a real client would get.
  *
- * ─── RFC 7807 ProblemDetail – a hibaválasz szabványos JSON struktúrája ────
+ * ─── RFC 7807 ProblemDetail – the standard JSON structure of the error response ────
  *
  *   {
  *     "type":      "about:blank",
- *     "status":    404,                       ← HTTP státuszkód (int)
- *     "title":     "Resource Not Found",      ← rövid, gépi szöveg
- *     "detail":    "User not found: ...",     ← emberi üzenet
- *     "traceId":   "a1b2c3d4-...",            ← logból kereshetőség
- *     "timestamp": "2026-03-16T12:34:56Z",    ← hiba időpontja
- *     "errors":    { "mező": ["üzenet"] }     ← csak validációs/FieldConflict hibáknál
+ *     "status":    404,                       ← HTTP status code (int)
+ *     "title":     "Resource Not Found",      ← short, machine-oriented text
+ *     "detail":    "User not found: ...",     ← human-readable message
+ *     "traceId":   "a1b2c3d4-...",            ← makes it searchable in the log
+ *     "timestamp": "2026-03-16T12:34:56Z",    ← time of the error
+ *     "errors":    { "field": ["message"] }   ← only for validation/FieldConflict errors
  *   }
  *
- * A JsonPath szintaxisáról ($.mező, $.errors.email[*]):
- *  - $  → a JSON gyökere
- *  - $.status → a "status" mező
- *  - $.errors.email[*] → az "errors" objektum "email" listájának összes eleme
+ * About the JsonPath syntax ($.field, $.errors.email[*]):
+ *  - $  → the root of the JSON
+ *  - $.status → the "status" field
+ *  - $.errors.email[*] → all elements of the "email" list of the "errors" object
  */
 @WebMvcTest(controllers = {UserController.class, MatchController.class, TeamController.class})
 @AutoConfigureMockMvc(addFilters = false)
@@ -83,10 +83,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GlobalExceptionHandlerWebMvcTest {
 
     /**
-     * Mock konfiguráció: mivel a @WebMvcTest nem tölt be @Service beaneket,
-     * kézzel adjuk meg őket Mockito mock-ként.
-     * A given().willThrow() / willThrow().given() hívásokkal mondjuk meg,
-     * hogy az adott teszt esetén mit "csináljon" a mock.
+     * Mock configuration: since @WebMvcTest does not load @Service beans,
+     * we provide them by hand as Mockito mocks.
+     * With the given().willThrow() / willThrow().given() calls we tell
+     * what the mock should "do" in the given test.
      */
     @TestConfiguration
     static class MockConfig {
@@ -106,9 +106,9 @@ class GlobalExceptionHandlerWebMvcTest {
         }
 
         /**
-         * A tesztek mindig ENGLISH locale-t kapjanak.
-         * Megjegyzés: @WebMvcTest-ben az AcceptHeaderLocaleResolver is aktív lehet,
-         * ezért a @BeforeAll Locale.setDefault() is szükséges (Hibernate Validator miatt).
+         * The tests should always get an ENGLISH locale.
+         * Note: in @WebMvcTest the AcceptHeaderLocaleResolver may also be active,
+         * so the @BeforeAll Locale.setDefault() is also necessary (because of Hibernate Validator).
          */
         @Bean
         LocaleResolver localeResolver() {
@@ -117,11 +117,11 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     /**
-     * A Hibernate Validator üzenet-interpolátora a Locale.getDefault()-ot használja,
-     * ha nincs Spring LocaleContextMessageInterpolator bekötve.
-     * Ez azt jelenti, hogy a FieldError.getDefaultMessage() a JVM default locale-jával
-     * (tipikusan hu_HU fejlesztői gépen) interpolálódna.
-     * Az összes teszt determinisztikusságához ENGLISH-re állítjuk.
+     * The message interpolator of Hibernate Validator uses Locale.getDefault()
+     * if no Spring LocaleContextMessageInterpolator is wired in.
+     * This means that FieldError.getDefaultMessage() would be interpolated with the default locale of the JVM
+     * (typically hu_HU on a developer machine).
+     * For the determinism of all tests we set it to ENGLISH.
      */
     @BeforeAll
     static void forceEnglishLocale() {
@@ -162,7 +162,7 @@ class GlobalExceptionHandlerWebMvcTest {
                     .andExpect(jsonPath("$.detail").value("User not found: " + missingId))
                     .andExpect(jsonPath("$.traceId").isNotEmpty())
                     .andExpect(jsonPath("$.timestamp").exists())
-                    // NotFoundException-nél nincs "errors" mező – csak validációs hibáknál van
+                    // NotFoundException has no "errors" field – it exists only for validation errors
                     .andExpect(jsonPath("$.errors").doesNotExist());
         }
 
@@ -170,8 +170,8 @@ class GlobalExceptionHandlerWebMvcTest {
         @DisplayName("DELETE /api/users/{id} nem létező ID → 404")
         void deleteUser_notFound_returns404() throws Exception {
             UUID missingId = UUID.randomUUID();
-            // Void visszatérésű metódusoknál a willThrow().given() szintaxist kell használni
-            // (nem a given().willThrow()-t, mert a void-nak nincs visszatérési értéke)
+            // For methods with a void return type the willThrow().given() syntax has to be used
+            // (not given().willThrow(), because void has no return value)
             willThrow(new NotFoundException("User not found: " + missingId))
                     .given(userService).deleteUser(eq(missingId), nullable(org.springframework.security.oauth2.jwt.Jwt.class));
 
@@ -185,14 +185,14 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // USER – @Valid validációs hibák (400)
+    // USER – @Valid validation errors (400)
     //
-    // A @Valid annotáció a UserController POST metódusán van:
+    // The @Valid annotation is on the POST method of the UserController:
     //   public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest req)
     //
-    // Ha bármelyik @NotBlank / @Email / @Size megszorítás megbukik,
-    // Spring automatikusan MethodArgumentNotValidException-t dob.
-    // A handler ezt elkapja és mezőnév szerint csoportosítva adja vissza.
+    // If any @NotBlank / @Email / @Size constraint fails,
+    // Spring automatically throws a MethodArgumentNotValidException.
+    // The handler catches it and returns it grouped by field name.
     // =========================================================================
 
     @Nested
@@ -253,11 +253,11 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // USER – FieldConflictException (409 – errors map-pel)
+    // USER – FieldConflictException (409 – with an errors map)
     //
-    // A FieldConflictException-t akkor dobjuk, ha egy üzleti szabály sérül,
-    // és tudni akarjuk, hogy MELYIK mezőben van a probléma.
-    // Ugyanolyan $.errors.{mező} struktúrát ad, mint a @Valid → frontend egységesen kezeli.
+    // The FieldConflictException is thrown when a business rule is violated,
+    // and we want to know in WHICH field the problem is.
+    // It gives the same $.errors.{field} structure as @Valid → the frontend handles it uniformly.
     // =========================================================================
 
     @Nested
@@ -294,7 +294,7 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // USER REGISTER – validáció és business-rule hibák
+    // USER REGISTER – validation and business-rule errors
     // =========================================================================
 
     @Nested
@@ -431,12 +431,12 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // TEAM – NotFoundException, validáció, ConflictException
+    // TEAM – NotFoundException, validation, ConflictException
     //
-    // A TeamController-en keresztül demonstráljuk, hogy:
-    //  - NotFoundException → 404 (nincs errors mező)
-    //  - @Valid validáció → 400 (van errors mező)
-    //  - ConflictException → 409 (NINCS errors mező – csak FieldConflictException-nél van)
+    // Through the TeamController we demonstrate that:
+    //  - NotFoundException → 404 (no errors field)
+    //  - @Valid validation → 400 (there is an errors field)
+    //  - ConflictException → 409 (NO errors field – it exists only for FieldConflictException)
     // =========================================================================
 
     @Nested
@@ -497,9 +497,9 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("POST /api/teams duplikált névvel → 409 ConflictException, NINCS errors mező")
         void createTeam_duplicateName_returns409WithoutErrorsMap() throws Exception {
-            // A ConflictException és a FieldConflictException közötti különbség:
-            //  - ConflictException: a probléma az egész erőforrásra vonatkozik → NINCS errors mező
-            //  - FieldConflictException: pontosan egy mező okozza → VAN errors.{mező} mező
+            // The difference between ConflictException and FieldConflictException:
+            //  - ConflictException: the problem concerns the whole resource → NO errors field
+            //  - FieldConflictException: exactly one field causes it → there IS an errors.{field} field
             String body = """
                     {
                       "name":      "Team1",
@@ -552,7 +552,7 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // TEAM – /me útvonal auth / role / identity hibák
+    // TEAM – /me route auth / role / identity errors
     // =========================================================================
 
     @Nested
@@ -600,7 +600,7 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // MATCH – ExternalServiceException (503) és WebhookPayloadException (400)
+    // MATCH – ExternalServiceException (503) and WebhookPayloadException (400)
     // =========================================================================
 
     @Nested
@@ -676,11 +676,11 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // Generikus Exception → 500 (belső részletek elrejtve, biztonsági garancia)
+    // Generic Exception → 500 (internal details hidden, security guarantee)
     //
-    // Ez a handler fogja el az összes nem várt kivételt.
-    // A legfontosabb biztonsági garancia: a stack trace, az osztálynevak, a belső
-    // üzenetek SOHA nem kerülnek ki a klienshez – csak egy általános szöveg.
+    // This handler catches all unexpected exceptions.
+    // The most important security guarantee: the stack trace, the class names and the internal
+    // messages NEVER get out to the client – only a generic text.
     // =========================================================================
 
     @Nested
@@ -697,7 +697,7 @@ class GlobalExceptionHandlerWebMvcTest {
                     .andExpect(status().isInternalServerError())
                     .andExpect(jsonPath("$.status").value(500))
                     .andExpect(jsonPath("$.title").value("Internal Server Error"))
-                    // "INTERNAL", "UserRepository" stb. NEM jelenhet meg a kliensnek:
+                    // "INTERNAL", "UserRepository" etc. must NOT appear to the client:
                     .andExpect(jsonPath("$.detail").value("An unexpected error occurred."))
                     .andExpect(jsonPath("$.traceId").isNotEmpty());
         }
@@ -716,11 +716,11 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // Rosszul formázott HTTP kérések – Spring MVC belső hibák
+    // Malformed HTTP requests – Spring MVC internal errors
     //
-    // Ezeket a Spring ResponseEntityExceptionHandler kezeli (amit örökölünk),
-    // de a createProblemDetail() override gondoskodik arról, hogy traceId
-    // és timestamp ezekbe is belekerüljön.
+    // These are handled by Spring's ResponseEntityExceptionHandler (which we inherit),
+    // but the createProblemDetail() override makes sure that the traceId
+    // and the timestamp end up in them too.
     // =========================================================================
 
     @Nested
@@ -774,8 +774,8 @@ class GlobalExceptionHandlerWebMvcTest {
         @Test
         @DisplayName("UUID mezőbe nem-UUID string a body-ban → 400 Bad Request (Jackson parse hiba)")
         void invalidUuidInRequestBody_returns400() throws Exception {
-            // Jackson nem tudja UUID-vá alakítani a "not-a-uuid" stringet →
-            // HttpMessageNotReadableException → Spring alaphandlere fogja el
+            // Jackson cannot convert the "not-a-uuid" string to a UUID →
+            // HttpMessageNotReadableException → it is caught by the default handler of Spring
             String body = """
                     {
                       "originalFilename": "match.mp4",
@@ -794,12 +794,12 @@ class GlobalExceptionHandlerWebMvcTest {
     }
 
     // =========================================================================
-    // TraceID és timestamp – minden HTTP hibatípusnál jelen kell lenniük
+    // TraceID and timestamp – they must be present for every HTTP error type
     //
-    // Ez a "cross-cutting concern" teszt: nem egy konkrét kivételtípust tesztelünk,
-    // hanem azt, hogy MINDEN hibakódon átmegy-e a traceId.
-    // Ez azért fontos, mert a traceId az egyetlen kapocs a kliens által látott hiba
-    // és a szerver logban lévő részletes stack trace között.
+    // This is a "cross-cutting concern" test: we do not test one specific exception type,
+    // but whether the traceId passes through EVERY error code.
+    // This matters because the traceId is the only link between the error seen by the client
+    // and the detailed stack trace in the server log.
     // =========================================================================
 
     @Nested

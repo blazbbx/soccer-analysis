@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TrackingEntry } from '../types/trackingData';
-import { DEFAULT_SMOOTHING, smoothPlayerPositions } from './smoothing';
+import type { BallEntry, TrackingEntry } from '../types/trackingData';
+import { BALL_SMOOTHING, DEFAULT_SMOOTHING, smoothBallPositions, smoothPlayerPositions } from './smoothing';
 
 const at = (frame: number, player_id: number, tx: number, ty: number): TrackingEntry => ({
   frame,
@@ -18,7 +18,7 @@ const range = (from: number, to: number) => Array.from({ length: to - from + 1 }
 
 const rms = (values: number[]) => Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length);
 
-// Egyenletes mozgás + kockánként előjelet váltó "rezgés".
+// Uniform motion + a "jitter" changing sign every frame.
 const line = (f: number) => ({ x: 5 + 0.1 * f, y: 30 - 0.05 * f });
 const jittery = (f: number, amp = 0.3) => at(f, 1, line(f).x + (f % 2 ? amp : -amp), line(f).y + (f % 2 ? -amp : amp));
 
@@ -58,7 +58,7 @@ describe('smoothPlayerPositions', () => {
   });
 
   it('az ablakon túl lévő (id-váltás utáni) pontokat nem érinti', () => {
-    // Két, egymástól 1 mp-re lévő ugyanazon id-s pont: egyik sem lát a másikból érdemi súlyt.
+    // Two points with the same id, 1 s apart from each other: neither sees meaningful weight from the other.
     const entries = [at(0, 1, 10, 10), at(50, 1, 80, 40)];
     const out = smoothPlayerPositions(entries, 50);
     expect(out[0].tx).toBeCloseTo(10, 9);
@@ -124,14 +124,14 @@ describe('smoothPlayerPositions', () => {
   });
 
   it('a szórás másodpercben van: ugyanaz a valódi mozgás 25 és 50 fps-nél közel azonos simítást kap', () => {
-    // Ugrás a 2. másodpercben (itt látszik a legjobban a simítás mértéke), 50 és 25 fps-en mintavételezve.
+    // A jump at the 2nd second (this is where the degree of smoothing is the most visible), sampled at 50 and 25 fps.
     const step = (fps: number) => range(0, 4 * fps).map((f) => at(f, 1, f / fps < 2 ? 10 : 20, 30));
     const at50 = smoothPlayerPositions(step(50), 50);
     const at25 = smoothPlayerPositions(step(25), 25);
-    // Ugyanaz a pillanat: 2,08 s = 50 fps-en a 104., 25 fps-en az 52. kocka.
+    // The same moment: 2.08 s = the 104th frame at 50 fps, the 52nd at 25 fps.
     const v50 = at50.find((e) => e.frame === 104)?.tx as number;
     const v25 = at25.find((e) => e.frame === 52)?.tx as number;
-    expect(v50).toBeGreaterThan(10); // tényleg simított (nem a nyers 20)
+    expect(v50).toBeGreaterThan(10); // really smoothed (not the raw 20)
     expect(v50).toBeLessThan(20);
     expect(Math.abs(v50 - v25)).toBeLessThan(0.3);
   });
@@ -139,5 +139,47 @@ describe('smoothPlayerPositions', () => {
   it('az alapértelmezett szórás pozitív és másodpercben értendő', () => {
     expect(DEFAULT_SMOOTHING.sigmaSeconds).toBeGreaterThan(0);
     expect(DEFAULT_SMOOTHING.sigmaSeconds).toBeLessThan(2);
+  });
+});
+
+describe('smoothBallPositions', () => {
+  const ball = (frame: number, tx: number, ty: number): BallEntry => ({ frame, x1: 1, y1: 2, x2: 3, y2: 4, tx, ty });
+
+  it('a labda szórása 0,10 s', () => {
+    expect(BALL_SMOOTHING.sigmaSeconds).toBe(0.1);
+  });
+
+  it('a rezgést csökkenti, a nyers értéket és a dobozt megtartja, a bemenetet nem módosítja', () => {
+    const entries = range(0, 100).map((f) => ball(f, line(f).x + (f % 2 ? 0.3 : -0.3), line(f).y));
+    const snapshot = JSON.stringify(entries);
+    const out = smoothBallPositions(entries, 50);
+    expect(rms(out.map((e) => (e.tx as number) - line(e.frame).x))).toBeLessThan(0.05 * 0.3);
+    out.forEach((entry, i) => {
+      expect(entry.rawTx).toBe(entries[i].tx);
+      expect([entry.frame, entry.x1, entry.y1, entry.x2, entry.y2]).toEqual([i, 1, 2, 3, 4]);
+    });
+    expect(JSON.stringify(entries)).toBe(snapshot);
+  });
+
+  it('az ablakon (0,3 s) túli pontok nem hatnak egymásra, a hiányt nem tölti ki', () => {
+    const out = smoothBallPositions([ball(0, 10, 10), ball(16, 80, 40)], 50);
+    expect(out).toHaveLength(2);
+    expect(out[0].tx).toBe(10);
+    expect(out[1].tx).toBe(80);
+  });
+
+  it('a hirtelen irányváltást kevésbé kerekíti le, mint a játékosok szórása', () => {
+    const turn = (f: number) => (f <= 50 ? f : 100 - f);
+    const entries = range(0, 100).map((f) => ball(f, turn(f), 0));
+    const withBallSigma = smoothBallPositions(entries, 50)[50].tx as number;
+    const withPlayerSigma = smoothBallPositions(entries, 50, DEFAULT_SMOOTHING)[50].tx as number;
+    expect(50 - withBallSigma).toBeGreaterThan(0);
+    expect(50 - withBallSigma).toBeLessThan(0.5 * (50 - withPlayerSigma));
+  });
+
+  it('a tx/ty nélküli sort változatlanul hagyja', () => {
+    const noPosition: BallEntry = { frame: 3, x1: 0, y1: 0, x2: 1, y2: 1 };
+    const out = smoothBallPositions([ball(2, 5, 5), noPosition, ball(4, 5, 5)], 50);
+    expect(out[1]).toBe(noPosition);
   });
 });

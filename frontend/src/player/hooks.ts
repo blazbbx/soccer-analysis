@@ -12,7 +12,7 @@ function usePlayerContext(): PlayerContextValue {
 
 export const usePlaybackStore = (): PlaybackStore => usePlayerContext().playback;
 
-// A parancsokat metódusként kell hívni (playback.play()), destrukturálva elveszik a `this`.
+// The commands have to be called as methods (playback.play()), destructuring loses `this`.
 export const usePlaybackCommands = (): PlaybackCommands => usePlayerContext().playback;
 
 export const useFrameSnapshotSource = (): FrameSnapshotSource => usePlayerContext().snapshots;
@@ -22,14 +22,15 @@ export function usePlaybackState(): PlaybackState {
   return useSyncExternalStore(playback.subscribeState, playback.getState);
 }
 
-// A lejátszási idő. resolution = 0: minden megjelenített képkockánál újrarenderel; ha nagyobb
-// (másodperc), csak akkor, ha az érték átlép egy lépcsőt.
+// The playback time. resolution = 0: it re-renders at every displayed frame; if larger
+// (seconds), only when the value crosses a step.
 export function useMediaTime(resolution = 0): number {
   const { playback } = usePlayerContext();
   return useSyncExternalStore(playback.subscribeFrame, () =>
     quantizeTime(playback.getLastTickTime(), resolution),
   );
 }
+
 
 export function useFrameSnapshot(): FrameSnapshot {
   const { snapshots } = usePlayerContext();

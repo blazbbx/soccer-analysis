@@ -13,8 +13,8 @@ interface PitchViewProps {
   pitch: PitchDimensions;
 }
 
-// A 2D nézet: a scene (pálya, játékosok) és az Annotation réteg ugyanazon a felbontáson él (a meccs pályájához igazítva),
-// ezt olvassa közvetlenül a felvétel is.
+// The 2D view: the scene (pitch, players) and the Annotation layer live at the same resolution (fitted to the pitch of the match),
+// the recording also reads this directly.
 export const PitchView = forwardRef<RecordingSurfaceHandle, PitchViewProps>(({ teamColors, pitch }, ref) => {
   const snapshots = useFrameSnapshotSource();
   const layout = useMemo(() => pitchLayoutFor(pitch), [pitch]);

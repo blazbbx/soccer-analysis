@@ -6,12 +6,12 @@ import java.sql.SQLException;
 import java.util.Locale;
 
 /**
- * Belső segédosztály az adatbázis (JPA/Hibernate és mögöttes SQL driver) eredetű futásidejű
- * hibáinak finomhangolt elemzésére.
+ * Internal helper class for the fine-grained analysis of the runtime errors originating
+ * from the database (JPA/Hibernate and the underlying SQL driver).
  */
 final class DatabaseErrorClassifier {
 
-    // Ismert PostgreSQL / Általános SQL State kódok
+    // Known PostgreSQL / generic SQL State codes
     private static final String SQL_STATE_UNIQUE_VIOLATION = "23505";
     private static final String SQL_STATE_NOT_NULL_VIOLATION = "23502";
     private static final String SQL_STATE_FOREIGN_KEY_VIOLATION = "23503";
@@ -20,13 +20,13 @@ final class DatabaseErrorClassifier {
     }
 
     /**
-     * Megvizsgálja az alacsony szintű adatbázis kivételt, és lefordítja egy általunk értelmezhető
-     * státuszkóddá és szótár-kulccsá.
+     * Examines the low-level database exception and translates it into a status code
+     * and a message key that we can interpret.
      */
     static ClassifiedDatabaseError classify(Throwable throwable) {
         SQLException sqlException = findSQLException(throwable);
         
-        // 1. Első lépésként megpróbáljuk a hivatalos szabványosított SQLSTATE kód alapján besorolni a hibát
+        // 1. As a first step we try to classify the error by the official, standardized SQLSTATE code
         if (sqlException != null) {
             ClassifiedDatabaseError bySqlState = classifyBySqlState(sqlException.getSQLState());
             if (bySqlState != null) {
@@ -34,8 +34,8 @@ final class DatabaseErrorClassifier {
             }
         }
 
-        // 2. Fallback (tartalék) megoldás: Ha a Driver valamiért nem küldött rendes SQL state-et, 
-        // egy regex-szerű String mintaillesztést csinálunk a hiba legmélyebb okára (root_cause_message).
+        // 2. Fallback solution: if the driver did not send a proper SQL state for some reason,
+        // we do a regex-like string pattern matching on the deepest cause of the error (root_cause_message).
         String message = findMostSpecificMessage(throwable).toLowerCase(Locale.ROOT);
 
         if (message.contains("duplicate key") || message.contains("unique constraint")) {
@@ -48,7 +48,7 @@ final class DatabaseErrorClassifier {
             return new ClassifiedDatabaseError(HttpStatus.CONFLICT, "error.database.foreign_key");
         }
 
-        // 3. Ha semmit se tudtunk róla mondani, marad egy általános Constraint (Megkötési) hiba
+        // 3. If we could not say anything about it, a generic Constraint error remains
         return new ClassifiedDatabaseError(HttpStatus.CONFLICT, "error.database.constraint");
     }
 

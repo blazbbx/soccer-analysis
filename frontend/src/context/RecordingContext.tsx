@@ -8,8 +8,8 @@ export interface PendingRecording {
   syncData: ClipSyncEvent[];
 }
 
-// Csak a felvétel állapota. A rajzeszközök és a rajzok az Annotation rétegé (annotation/), azoktól
-// a felvétel független (D6).
+// Only the state of the recording. The drawing tools and the drawings belong to the Annotation layer (annotation/), the recording
+// is independent of them (D6).
 interface RecordingContextType {
   isRecording: boolean;
   startRecording: () => void;
@@ -41,7 +41,7 @@ export const RecordingProvider: React.FC<{ children: ReactNode }> = ({ children 
     setIsRecording(true);
   };
 
-  // A recordDataRef szándékosan nem törlődik: a useMediaRecorder az onstop-ban olvassa.
+  // recordDataRef is deliberately not cleared: useMediaRecorder reads it in onstop.
   const stopRecording = () => {
     setIsRecording(false);
   };

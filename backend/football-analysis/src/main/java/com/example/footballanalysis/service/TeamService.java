@@ -87,7 +87,7 @@ public class TeamService {
     private final MedicalRequirementService medicalRequirementService;
     private final HomeworkRecipients homeworkRecipients;
 
-    // ── Csapat lekérdezések ───────────────────────────────────────────────────
+    // ── Team queries ──────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     private List<TeamResponse> getMyTeamsForUser(User user, UserRole role) {
@@ -437,7 +437,7 @@ public class TeamService {
         return ids.stream().map(UUID::toString).collect(Collectors.joining(", ", "[", "]"));
     }
 
-    // ── Tagok kezelése (Player, Coach, Fan) ───────────────────────────────────
+    // ── Managing members (Player, Coach, Fan) ─────────────────────────────────
 
     @Transactional
     public void addPlayerToTeam(UUID teamId, UUID playerId, User actor) {

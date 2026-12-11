@@ -3,9 +3,22 @@ import type { VideoLike } from '../playbackStore';
 export class FakeVideo extends EventTarget implements VideoLike {
   duration = 100;
   paused = true;
+  // The start of the first buffered range: the start of the timeline (1024/48000 s with audio, 0 without audio).
+  bufferedStart = 0;
+  // Whether there is buffered data yet: it becomes true with the loadeddata event (in the browser the first frame is there then too).
+  loaded = false;
   private time = 0;
   private rate = 1;
   private vol = 1;
+
+  get buffered(): { readonly length: number; start(index: number): number } {
+    return { length: this.loaded ? 1 : 0, start: () => this.bufferedStart };
+  }
+
+  override dispatchEvent(event: Event): boolean {
+    if (event.type === 'loadeddata') this.loaded = true;
+    return super.dispatchEvent(event);
+  }
 
   get currentTime(): number {
     return this.time;
@@ -17,7 +30,7 @@ export class FakeVideo extends EventTarget implements VideoLike {
     this.dispatchEvent(new Event('seeked'));
   }
 
-  // Lejátszás közbeni időhaladás: nem vált ki seek eseményt.
+  // Time progress during playback: it does not trigger a seek event.
   advanceTime(value: number): void {
     this.time = value;
   }
@@ -53,7 +66,7 @@ export class FakeVideo extends EventTarget implements VideoLike {
   }
 }
 
-// Olyan böngésző, amely támogatja a requestVideoFrameCallback-et.
+// A browser that supports requestVideoFrameCallback.
 export class FakeFrameVideo extends FakeVideo {
   private pending = new Map<number, (now: number, metadata: { mediaTime: number }) => void>();
   private nextHandle = 1;

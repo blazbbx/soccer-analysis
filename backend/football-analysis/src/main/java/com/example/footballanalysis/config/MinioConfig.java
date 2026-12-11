@@ -27,7 +27,7 @@ public class MinioConfig {
     @Value("${minio.secret-key}")
     private String secretKey;
 
-    // Közvetlen MinIO kliens objektum a bucketek és objektumok kezeléséhez.
+    // Direct MinIO client object for managing buckets and objects.
     @Bean
     public S3Client s3Client() {
         AwsBasicCredentials credentials = AwsBasicCredentials.create(accessKey, secretKey);
