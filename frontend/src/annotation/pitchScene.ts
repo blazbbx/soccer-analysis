@@ -14,7 +14,7 @@ import {
 import type { FrameSnapshot } from '../player/frameSnapshot';
 import type { TrackingEntry } from '../types/trackingData';
 import { getPlaceholderImage } from '../utils/pitchDimensions';
-import type { PitchLayout } from './pitchLayout';
+import { markerPx, type PitchLayout } from './pitchLayout';
 
 // The three colors the user confirms. The goalkeeper has none: it is drawn in a fixed color.
 export interface TeamColors {
@@ -136,8 +136,9 @@ export function renderPitchActors(
   layout: PitchLayout,
   teamColors?: TeamColors,
 ): void {
-  const { X, Y, S } = scaleFor(layout);
-  const playerR = S(PLAYER_RADIUS);
+  const { X, Y } = scaleFor(layout);
+  // The markers keep their size on the canvas whatever the pitch is (see markerPx); only their positions follow the pitch.
+  const playerR = markerPx(PLAYER_RADIUS);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `bold ${Math.max(8, Math.round(playerR))}px sans-serif`;
@@ -152,7 +153,7 @@ export function renderPitchActors(
     ctx.fillStyle = colorFor(entry, teamColors);
     ctx.fill();
     ctx.strokeStyle = 'white';
-    ctx.lineWidth = S(0.3);
+    ctx.lineWidth = markerPx(0.3);
     ctx.stroke();
 
     ctx.fillStyle = 'white';
@@ -162,11 +163,11 @@ export function renderPitchActors(
   const ball = snapshot.ball;
   if (ball && ball.tx != null && ball.ty != null) {
     ctx.beginPath();
-    ctx.arc(X(ball.tx), Y(ball.ty), S(BALL_RADIUS), 0, Math.PI * 2);
+    ctx.arc(X(ball.tx), Y(ball.ty), markerPx(BALL_RADIUS), 0, Math.PI * 2);
     ctx.fillStyle = '#000000';
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = S(0.25);
+    ctx.lineWidth = markerPx(0.25);
     ctx.stroke();
   }
 }

@@ -2,7 +2,7 @@ import { PLAYER_RADIUS } from '../constants/pitch';
 import { VIDEO_VIEW } from '../constants/video';
 import type { TrackingEntry } from '../types/trackingData';
 import type { Point } from '../utils/canvasDrawing';
-import { DEFAULT_PITCH_LAYOUT, pitchToCanvas, type PitchLayout } from './pitchLayout';
+import { DEFAULT_PITCH_LAYOUT, markerPx, pitchToCanvas, type PitchLayout } from './pitchLayout';
 
 export { pitchToCanvas };
 
@@ -46,7 +46,8 @@ export const VIDEO_GEOMETRY: ViewGeometry = {
 
 // A pályanézet geometriája a meccs pályaméretéhez (a tx/ty méter ezen a pályán).
 export function createPitchGeometry(layout: PitchLayout): ViewGeometry {
-  const PLAYER_PX = PLAYER_RADIUS * layout.pxPerMeter;
+  // The same marker size as the scene draws (markerPx), so a click hits what is on the screen on every pitch.
+  const PLAYER_PX = markerPx(PLAYER_RADIUS);
   const PITCH_HIT_RADIUS = PLAYER_PX * 2;
 
   return {

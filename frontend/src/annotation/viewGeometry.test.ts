@@ -48,6 +48,17 @@ describe('pálya-nézet geometria', () => {
     expect(PITCH_GEOMETRY.contains(p, c.x + 200, c.y)).toBe(false);
   });
 
+  it('a találati sugár kispályán is ugyanakkora a vásznon, mint nagypályán', () => {
+    const geometry = createPitchGeometry(
+      pitchLayoutFor({ ...FOOTBALL_PITCH, lengthInMeters: 40, widthInMeters: 20, isFootball: false }),
+    );
+    const p = onPitch(1, 20, 10);
+    const c = geometry.anchorOf(p)!;
+    const hitRadius = 2 * PLAYER_RADIUS * PX_PER_METER;
+    expect(geometry.contains(p, c.x + hitRadius - 1, c.y)).toBe(true);
+    expect(geometry.contains(p, c.x + hitRadius + 1, c.y)).toBe(false);
+  });
+
   it('a nagypálya elrendezése a régi fix vászonnal egyezik', () => {
     expect(DEFAULT_PITCH_LAYOUT.width).toBe(PITCH_CANVAS.width);
     expect(DEFAULT_PITCH_LAYOUT.height).toBe(PITCH_CANVAS.height);
